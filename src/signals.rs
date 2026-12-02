@@ -1,0 +1,577 @@
+//! Индекс использования сигналов: кто читает, кто пишет, где именно.
+//!
+//! Роли операндов берутся из [`crate::instr`] (по руководству Yaskawa), а не
+//! угадываются: для `MOV S, D` первый операнд — источник, второй — приёмник,
+//! для катушки `OUT` — запись, для контактов условия — чтение.
+
+use std::collections::BTreeMap;
+
+use crate::instr::{self, Role};
+use crate::model::{BitRef, Out, Program, Rung};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// Битовый сигнал `#nnnnn`.
+    Bit,
+    /// Регистр `Mnnn` / `Tnnn`.
+    Register,
+    /// Слово `W#nnnnn`.
+    Word,
+    /// Число (константа), не сигнал.
+    Constant,
+}
+
+impl Kind {
+    pub fn ru(self) -> &'static str {
+        match self {
+            Kind::Bit => "бит",
+            Kind::Register => "регистр",
+            Kind::Word => "слово",
+            Kind::Constant => "константа",
+        }
+    }
+}
+
+/// Ширина операнда: сколько сигналов он покрывает.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Width {
+    Bit,
+    /// Байт — 8 бит (`#XXXX0`).
+    Byte,
+    /// Слово — 16 бит (`W#XXXX0`).
+    Word,
+    /// Регистр — 2 байта (16 бит).
+    Register,
+    Constant,
+}
+
+impl Width {
+    pub fn ru(self) -> &'static str {
+        match self {
+            Width::Bit => "бит",
+            Width::Byte => "байт",
+            Width::Word => "слово",
+            Width::Register => "регистр",
+            Width::Constant => "константа",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Where {
+    /// Контакт в условии цепи.
+    Contact { negated: bool },
+    /// Катушка/выходная инструкция.
+    Output,
+    /// Операнд функционального блока.
+    Operand { index: usize },
+}
+
+#[derive(Debug, Clone)]
+pub struct Use {
+    /// Глобальный номер цепи (по всему файлу, с 1).
+    pub rung: usize,
+    /// Номер секции (индекс).
+    pub section: usize,
+    /// Номер цепи внутри секции.
+    pub rung_index: usize,
+    /// Строка исходного файла.
+    pub line: usize,
+    pub op: String,
+    pub role: Role,
+    pub place: Where,
+    /// Ширина операнда, к которому относится использование.
+    pub width: Width,
+    /// true — адрес входит в диапазон операнда (байт/слово/BMOV), а не указан явно.
+    pub covered: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Signal {
+    pub addr: String,
+    pub kind: Kind,
+    pub uses: Vec<Use>,
+}
+
+impl Signal {
+    pub fn reads(&self) -> usize {
+        self.uses.iter().filter(|u| u.role == Role::Read || u.role == Role::ReadWrite).count()
+    }
+
+    pub fn writes(&self) -> usize {
+        self.uses.iter().filter(|u| u.role == Role::Write || u.role == Role::ReadWrite).count()
+    }
+
+    /// Номера цепей, где сигнал используется (без повторов, по порядку).
+    pub fn rungs(&self) -> Vec<usize> {
+        let mut v: Vec<usize> = self.uses.iter().map(|u| u.rung).collect();
+        v.dedup();
+        v
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Index {
+    signals: BTreeMap<String, Signal>,
+    /// Замечания анализа: неизвестные инструкции, нечисловые счётчики и т.п.
+    pub warnings: Vec<String>,
+}
+
+impl Index {
+    pub fn build(program: &Program) -> Index {
+        let mut index = Index::default();
+        let mut global = 0usize;
+        for (section, sec) in program.sections.iter().enumerate() {
+            for rung in &sec.rungs {
+                global += 1;
+                index.add_rung(program, section, global, rung);
+            }
+        }
+        index
+    }
+
+    fn add_rung(&mut self, _program: &Program, section: usize, global: usize, rung: &Rung) {
+        if let Some(cond) = &rung.cond {
+            let mut contacts = Vec::new();
+            cond.contacts(&mut contacts);
+            for (bit, negated) in contacts {
+                self.push(
+                    &bit,
+                    Use {
+                        rung: global,
+                        section,
+                        rung_index: rung.index,
+                        line: rung.line,
+                        op: if negated { "STR-NOT/AND-NOT" } else { "STR/AND/OR" }.to_string(),
+                        role: Role::Read,
+                        place: Where::Contact { negated },
+                        width: Width::Bit,
+                        covered: false,
+                    },
+                );
+            }
+        }
+
+        for out in rung.outputs() {
+            match out {
+                Out::Coil { bit, .. } => {
+                    self.push(
+                        bit,
+                        Use {
+                            rung: global,
+                            section,
+                            rung_index: rung.index,
+                            line: rung.line,
+                            op: out.op().to_string(),
+                            role: Role::Write,
+                            place: Where::Output,
+                            width: Width::Bit,
+                            covered: false,
+                        },
+                    );
+                }
+                Out::Func { op, args, line } => {
+                    self.add_function(section, global, rung, op, args, *line);
+                }
+            }
+        }
+    }
+
+    fn add_function(
+        &mut self,
+        section: usize,
+        global: usize,
+        rung: &Rung,
+        op: &str,
+        args: &[String],
+        line: usize,
+    ) {
+        if instr::info(op).is_none() {
+            self.warnings.push(format!(
+                "строка {}: инструкция {} отсутствует в базе — роли операндов неизвестны",
+                line, op
+            ));
+        }
+
+        // BMOV S, n, D — передача n БАЙТ, а не n адресов.
+        if op == "BMOV" && args.len() == 3 {
+            let n = match args[1].trim().parse::<u64>() {
+                Ok(n) if (1..=999).contains(&n) => n,
+                _ => {
+                    self.warnings.push(format!(
+                        "строка {}: BMOV с некорректным количеством байтов «{}» (нужно 1-999)",
+                        line, args[1]
+                    ));
+                    return;
+                }
+            };
+            for (param, arg) in [(0usize, &args[0]), (2usize, &args[2])] {
+                if as_signal(arg).is_none() {
+                    continue;
+                }
+                let role = instr::role_of(op, param);
+                if let Err(e) = self.expand_bmov(section, global, rung, op, arg, n, param, role, line)
+                {
+                    self.warnings.push(format!("строка {}: {}", line, e));
+                    self.push(
+                        &BitRef::new(arg),
+                        Use {
+                            rung: global,
+                            section,
+                            rung_index: rung.index,
+                            line,
+                            op: op.to_string(),
+                            role,
+                            place: Where::Operand { index: param },
+                            width: Width::Bit,
+                            covered: false,
+                        },
+                    );
+                }
+            }
+            return;
+        }
+
+        for (i, arg) in args.iter().enumerate() {
+            let kind = classify(arg);
+            if kind == Kind::Constant && as_signal(arg).is_none() {
+                continue;
+            }
+            let role = instr::role_of(op, i);
+            let base = BitRef::new(arg);
+            let push = |this: &mut Index, addr: &str, width: Width, covered: bool| {
+                this.push(
+                    &BitRef::new(addr),
+                    Use {
+                        rung: global,
+                        section,
+                        rung_index: rung.index,
+                        line,
+                        op: op.to_string(),
+                        role,
+                        place: Where::Operand { index: i },
+                        width,
+                        covered,
+                    },
+                );
+            };
+
+            match (op, i) {
+                // GRP: группа из 8 бит — источник и приёмник
+                ("GRP", 0) | ("GRP", 1) => {
+                    for k in 0..8u64 {
+                        if let Some(a) = offset_addr(&base.raw, k) {
+                            push(self, &a, Width::Bit, k > 0);
+                        }
+                    }
+                }
+                // MUL: произведение занимает два регистра D и D+1
+                ("MUL", 2) => {
+                    push(self, &base.raw, Width::Register, false);
+                    if let Some(a) = offset_addr(&base.raw, 1) {
+                        push(self, &a, Width::Register, true);
+                    }
+                }
+                _ => match kind {
+                    // слово W#XXXX0 — 16 бит: байт #XXXX0-7 и #XXXX+10-17
+                    Kind::Word => {
+                        push(self, &base.raw, Width::Word, false);
+                        if let Some(bits) = bits_of_word(&base.raw) {
+                            for b in bits {
+                                push(self, &b, Width::Bit, true);
+                            }
+                        } else {
+                            self.warnings.push(format!(
+                                "строка {}: словный адрес {} должен начинаться с байта, оканчивающегося на 0",
+                                line, base.raw
+                            ));
+                        }
+                    }
+                    _ => push(self, &base.raw, Width::Bit, false),
+                },
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn expand_bmov(
+        &mut self,
+        section: usize,
+        global: usize,
+        rung: &Rung,
+        op: &str,
+        arg: &str,
+        bytes: u64,
+        param: usize,
+        role: Role,
+        line: usize,
+    ) -> Result<(), String> {
+        let push = |this: &mut Index, addr: &str, width: Width, covered: bool| {
+            this.push(
+                &BitRef::new(addr),
+                Use {
+                    rung: global,
+                    section,
+                    rung_index: rung.index,
+                    line,
+                    op: op.to_string(),
+                    role,
+                    place: Where::Operand { index: param },
+                    width,
+                    covered,
+                },
+            );
+        };
+
+        match classify(arg) {
+            // регистры: 1 регистр = 2 байта
+            Kind::Register => {
+                let count = bytes.div_ceil(2);
+                for k in 0..count {
+                    let addr = offset_addr(arg, k)
+                        .ok_or_else(|| format!("BMOV: некорректный регистр {}", arg))?;
+                    push(self, &addr, Width::Register, k > 0);
+                }
+                if bytes % 2 == 1 {
+                    self.warnings.push(format!(
+                        "строка {}: BMOV — в последнем регистре используется только 1 байт из 2",
+                        line
+                    ));
+                }
+                Ok(())
+            }
+            // байтовые реле: байт = 8 бит, следующий байт через +10
+            Kind::Bit => {
+                let digits: u64 = arg
+                    .trim()
+                    .trim_start_matches('#')
+                    .parse()
+                    .map_err(|_| format!("BMOV: некорректный адрес {}", arg))?;
+                if digits % 10 != 0 {
+                    return Err(format!(
+                        "BMOV: адрес {} не является началом байта (должен заканчиваться на 0)",
+                        arg
+                    ));
+                }
+                for k in 0..bytes {
+                    let byte = digits + k * 10;
+                    push(self, &format!("#{}", byte), Width::Byte, k > 0);
+                    for b in 0..8 {
+                        push(self, &format!("#{}", byte + b), Width::Bit, true);
+                    }
+                }
+                Ok(())
+            }
+            // слово W#: 2 байта на слово
+            Kind::Word => {
+                let count = bytes.div_ceil(2);
+                let base = arg.trim_start_matches("W#").trim_start_matches("w#");
+                let digits: u64 = base
+                    .parse()
+                    .map_err(|_| format!("BMOV: некорректный словный адрес {}", arg))?;
+                for k in 0..count {
+                    let word = digits + k * 20;
+                    push(self, &format!("W#{}", word), Width::Word, k > 0);
+                }
+                Ok(())
+            }
+            Kind::Constant => Err(format!("BMOV: операнд {} — константа", arg)),
+        }
+    }
+
+    fn push(&mut self, bit: &BitRef, usage: Use) {
+        let kind = classify(&bit.raw);
+        let entry = self
+            .signals
+            .entry(normalize(&bit.raw))
+            .or_insert_with(|| Signal {
+                addr: bit.addr.clone(),
+                kind,
+                uses: Vec::new(),
+            });
+        entry.uses.push(usage);
+    }
+
+    pub fn get(&self, addr: &str) -> Option<&Signal> {
+        self.signals.get(&normalize(addr))
+    }
+
+    /// Где сигнал формируется (запись) и где используется (чтение).
+    pub fn formulas(&self, addr: &str) -> Vec<&Use> {
+        self.get(addr)
+            .map(|s| s.uses.iter().filter(|u| u.role == Role::Write || u.role == Role::ReadWrite).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn usages(&self, addr: &str) -> Vec<&Use> {
+        self.get(addr)
+            .map(|s| s.uses.iter().filter(|u| u.role == Role::Read || u.role == Role::ReadWrite).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn len(&self) -> usize {
+        self.signals.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.signals.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Signal> {
+        self.signals.values()
+    }
+}
+
+/// Единая нормализация адреса: `#70025` → `70025`, `W#30010` → `W30010`,
+/// `M010` / `m10` → `M10`. Тип адреса сохраняется, поэтому словный `W#…`
+/// не смешивается с битовым `#…`.
+pub fn normalize(addr: &str) -> String {
+    let t = addr.trim();
+    let upper = t.to_ascii_uppercase();
+    if let Some(rest) = upper.strip_prefix("W#") {
+        return format!("W{}", rest);
+    }
+    if let Some(rest) = upper.strip_prefix('#') {
+        return rest.to_string();
+    }
+    if let Some(rest) = upper.strip_prefix('M') {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+            let n: u64 = rest.parse().unwrap_or(0);
+            return format!("M{}", n);
+        }
+    }
+    upper
+}
+
+/// `#70025` → `Bit`, `M010` → `Register`, `W#30010` → `Word`.
+pub fn classify(raw: &str) -> Kind {
+    let s = raw.trim();
+    if let Some(rest) = s.strip_prefix("W#").or_else(|| s.strip_prefix("w#")) {
+        if rest.chars().all(|c| c.is_ascii_digit()) {
+            return Kind::Word;
+        }
+    }
+    if let Some(rest) = s.strip_prefix('#') {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+            return Kind::Bit;
+        }
+    }
+    let upper = s.to_ascii_uppercase();
+    let mut chars = upper.chars();
+    if let Some(first) = chars.next() {
+        if matches!(first, 'M' | 'T' | 'C' | 'D' | 'B' | 'I') && chars.all(|c| c.is_ascii_digit()) {
+            return Kind::Register;
+        }
+    }
+    Kind::Constant
+}
+
+/// Биты слова `W#XXXX0`: #XXXX0-#XXXX7 и #XXXX+10-#XXXX+17.
+pub fn bits_of_word(addr: &str) -> Option<Vec<String>> {
+    let upper = addr.trim().to_ascii_uppercase();
+    let base = upper.strip_prefix("W#")?;
+    let digits: u64 = base.parse().ok()?;
+    if digits % 10 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(16);
+    for b in 0..8 {
+        out.push(format!("#{}", digits + b));
+    }
+    for b in 0..8 {
+        out.push(format!("#{}", digits + 10 + b));
+    }
+    Some(out)
+}
+
+/// Адрес со смещением: `#70010`+2 → `#70012`, `M010`+1 → `M011`, `W#30010`+1 → `W#30011`.
+pub fn offset_addr(addr: &str, delta: u64) -> Option<String> {
+    let t = addr.trim();
+    let upper = t.to_ascii_uppercase();
+    let (prefix, digits) = if let Some(rest) = upper.strip_prefix("W#") {
+        ("W#", rest)
+    } else if let Some(rest) = upper.strip_prefix('#') {
+        ("#", rest)
+    } else if let Some(rest) = upper.strip_prefix('M') {
+        ("M", rest)
+    } else {
+        return None;
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let n: u64 = digits.parse().ok()?;
+    // сохраняем исходную ширину записи: M012 + 1 → M013, #70025 + 1 → #70026
+    let width = digits.len();
+    Some(format!("{}{:0width$}", prefix, n + delta, width = width))
+}
+
+/// Операнд -> ссылка на сигнал (или `None`, если это число).
+pub fn as_signal(arg: &str) -> Option<BitRef> {
+    match classify(arg) {
+        Kind::Constant => None,
+        _ => Some(BitRef::new(arg)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser;
+
+    const DEMO: &str = include_str!("../samples/demo.lst");
+
+    #[test]
+    fn classifies_addresses() {
+        assert_eq!(classify("#70025"), Kind::Bit);
+        assert_eq!(classify("M010"), Kind::Register);
+        assert_eq!(classify("W#30010"), Kind::Word);
+        assert_eq!(classify("65535"), Kind::Constant);
+    }
+
+    #[test]
+    fn move_marks_source_and_destination() {
+        let p = parser::parse(DEMO);
+        let idx = Index::build(&p);
+        let m010 = idx.get("M010").expect("M010");
+        let rung = &p.sections[0].rungs[4];
+        assert_eq!(rung.out.op(), "MOV");
+        // MOV 65535, M010 — приёмник, значит запись.
+        let dst = m010
+            .uses
+            .iter()
+            .find(|u| u.op == "MOV" && u.rung == 5)
+            .expect("MOV в пятой цепи");
+        assert_eq!(dst.role, Role::Write);
+        // В следующей цепи M010 — источник.
+        let src = m010
+            .uses
+            .iter()
+            .find(|u| u.op == "MOV" && u.rung == 6)
+            .expect("MOV в шестой цепи");
+        assert_eq!(src.role, Role::Read);
+        assert_eq!(m010.reads(), 2, "M010 читается в MOV и ADD");
+        assert_eq!(m010.writes(), 1);
+    }
+
+    #[test]
+    fn coil_is_a_write_and_contact_is_a_read() {
+        let p = parser::parse(DEMO);
+        let idx = Index::build(&p);
+        let out = idx.get("20010").expect("20010");
+        assert_eq!(out.writes(), 1);
+        assert_eq!(out.reads(), 0);
+
+        let input = idx.get("10010").expect("10010");
+        assert!(input.reads() > 0);
+        assert_eq!(input.writes(), 0);
+    }
+
+    #[test]
+    fn timer_current_value_is_written() {
+        let p = parser::parse(DEMO);
+        let idx = Index::build(&p);
+        let t = idx.get("T001").expect("T001");
+        assert_eq!(t.writes(), 1, "TMR пишет текущее значение");
+    }
+}

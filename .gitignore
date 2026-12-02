@@ -1,0 +1,24 @@
+# Сборка
+/target/
+**/*.exe
+*.pdb
+
+# Готовые сборки и локальные данные — в репозиторий не попадают
+/dist/
+/dist-*/
+
+# Производственные данные Yaskawa (реальный CIO и справочники имён)
+/samples/CIOPRG.LST
+/samples/*.DAT
+/samples/*.tsv
+
+# Артефакты экспорта
+/samples/*.html
+/samples/*.txt
+/samples/*.csv
+
+# Редакторское
+.vscode/
+.idea/
+*.swp
+*.user

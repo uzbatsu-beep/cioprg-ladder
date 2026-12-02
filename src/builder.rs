@@ -1,0 +1,305 @@
+//! Turns the flat instruction list of one section into ladder rungs.
+//!
+//! YASKAWA stores a ladder as the classic PLC stack program:
+//!
+//! * `STR` / `STR-NOT` begin a condition (a new contact that starts a branch);
+//! * `AND` / `AND-NOT` / `OR` / `OR-NOT` extend the current condition;
+//! * `AND-STR` / `OR-STR` (the `ANB` / `ORB` operations) join the previous
+//!   branch with the current one, which is how parallel groups are closed;
+//! * the first non-contact instruction (`OUT`, `SET`, `MOV`, `CNT`, ...)
+//!   terminates the rung and is driven by the accumulated condition.
+//!
+//! The builder replays exactly that machine and keeps a tree instead of a
+//! single boolean, which is what the ladder drawing needs.
+
+use std::collections::HashMap;
+
+use crate::model::{BitRef, CoilKind, Expr, Instr, Out, Rung};
+
+const CONTACT_OPS: [&str; 6] = ["STR", "STR-NOT", "AND", "AND-NOT", "OR", "OR-NOT"];
+
+struct Machine {
+    acc: Option<Expr>,
+    stack: Vec<Expr>,
+    buf: Vec<Instr>,
+    rung_line: usize,
+    /// Предыдущая инструкция завершила цепь — следующая выходная инструкция
+    /// без условия относится к той же цепи (каскад выходов).
+    cascadable: bool,
+}
+
+impl Machine {
+    fn new() -> Machine {
+        Machine {
+            acc: None,
+            stack: Vec::new(),
+            buf: Vec::new(),
+            rung_line: 0,
+            cascadable: false,
+        }
+    }
+
+    fn push_contact(&mut self, instr: &Instr, negated: bool) {
+        self.cascadable = false;
+        let bit = bit_of(instr);
+        let leaf = Expr::bit(bit, negated);
+        match instr.op.as_str() {
+            "STR" | "STR-NOT" => {
+                if let Some(prev) = self.acc.take() {
+                    self.stack.push(prev);
+                }
+                self.acc = Some(leaf);
+            }
+            "AND" | "AND-NOT" => {
+                self.acc = Some(match self.acc.take() {
+                    Some(a) => Expr::and(a, leaf),
+                    None => leaf,
+                });
+            }
+            "OR" | "OR-NOT" => {
+                self.acc = Some(match self.acc.take() {
+                    Some(a) => Expr::or(a, leaf),
+                    None => leaf,
+                });
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn join(&mut self, and: bool) -> Option<String> {
+        self.cascadable = false;
+        match (self.stack.pop(), self.acc.take()) {
+            (Some(prev), Some(cur)) => {
+                self.acc = Some(if and {
+                    Expr::and(prev, cur)
+                } else {
+                    Expr::or(prev, cur)
+                });
+                None
+            }
+            (Some(prev), None) => {
+                self.acc = Some(prev);
+                None
+            }
+            (None, cur) => {
+                self.acc = cur;
+                Some("лишняя AND-STR/OR-STR без открытого блока".to_string())
+            }
+        }
+    }
+}
+
+fn bit_of(instr: &Instr) -> BitRef {
+    match instr.args.first() {
+        Some(a) => BitRef::new(a),
+        None => BitRef::new("#"),
+    }
+}
+
+/// Build the rungs of one section.
+///
+/// `notes` maps the first source line of a rung to comment lines found above
+/// it, so the UI can show them.
+pub fn build(
+    instrs: &[Instr],
+    section: usize,
+    notes: &HashMap<usize, Vec<String>>,
+) -> (Vec<Rung>, Vec<String>) {
+    let mut m = Machine::new();
+    let mut rungs: Vec<Rung> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+
+    let mut i = 0usize;
+    while i < instrs.len() {
+        let instr = &instrs[i];
+        let op = instr.op.as_str();
+        if m.buf.is_empty() && m.acc.is_none() && m.stack.is_empty() {
+            m.rung_line = instr.line;
+        }
+        m.buf.push(instr.clone());
+
+        // GSTR + GOUT — это ОДИН блок GRP (руководство YRC1000, 12.2.14):
+        // группа из 8 бит пересылается с #XXXXX0 на #XXXXX0.
+        if op == "GSTR"
+            && i + 1 < instrs.len()
+            && instrs[i + 1].op == "GOUT"
+            && !instrs[i].args.is_empty()
+            && !instrs[i + 1].args.is_empty()
+        {
+            let gout = &instrs[i + 1];
+            m.buf.push(gout.clone());
+            let out = Out::Func {
+                op: "GRP".to_string(),
+                args: vec![instr.args[0].clone(), gout.args[0].clone()],
+                line: instr.line,
+            };
+            rungs.push(finish(&mut m, out, section, instr.line, notes));
+            i += 2;
+            continue;
+        }
+
+        if CONTACT_OPS.contains(&op) {
+            let negated = op.ends_with("-NOT");
+            m.push_contact(instr, negated);
+            i += 1;
+            continue;
+        }
+
+        // Каскад выходов: `TMR M021,20` + `OUT #40065` — у второй выходной
+        // инструкции нет своего условия, она работает от условия предыдущей.
+        let is_output = matches!(op, "OUT" | "OUT-NOT" | "SET" | "RST")
+            || !CONTACT_OPS.contains(&op)
+                && !matches!(op, "AND-STR" | "OR-STR" | "GSTR" | "GOUT");
+        if is_output
+            && m.cascadable
+            && m.acc.is_none()
+            && m.stack.is_empty()
+            && !rungs.is_empty()
+        {
+            let out = if matches!(op, "OUT" | "OUT-NOT" | "SET" | "RST") {
+                if instr.args.is_empty() {
+                    warnings.push(format!("строка {}: {} без адреса", instr.line, op));
+                    m.buf.clear();
+                    i += 1;
+                    continue;
+                }
+                let kind = match op {
+                    "SET" => CoilKind::Set,
+                    "RST" => CoilKind::Reset,
+                    _ => CoilKind::Out,
+                };
+                Out::Coil {
+                    bit: bit_of(instr),
+                    negated: op == "OUT-NOT",
+                    kind,
+                }
+            } else {
+                Out::Func {
+                    op: instr.op.clone(),
+                    args: instr.args.clone(),
+                    line: instr.line,
+                }
+            };
+            let last = rungs.last_mut().unwrap();
+            let is_box = matches!(&last.extra.last(), Some(Out::Func { .. }));
+            last.extra.push(out);
+            last.instrs.extend(m.buf.drain(..));
+            m.cascadable = is_box;
+            i += 1;
+            continue;
+        }
+
+        match op {
+            "AND-STR" | "OR-STR" => {
+                if let Some(w) = m.join(op == "AND-STR") {
+                    warnings.push(format!("строка {}: {}", instr.line, w));
+                }
+            }
+            "OUT" | "OUT-NOT" | "SET" | "RST" => {
+                let kind = match op {
+                    "SET" => CoilKind::Set,
+                    "RST" => CoilKind::Reset,
+                    _ => CoilKind::Out,
+                };
+                let negated = op == "OUT-NOT";
+                if instr.args.is_empty() {
+                    warnings.push(format!("строка {}: {} без адреса", instr.line, op));
+                    m.buf.clear();
+                    m.acc = None;
+                    m.stack.clear();
+                    continue;
+                }
+                let out = Out::Coil {
+                    bit: bit_of(instr),
+                    negated,
+                    kind,
+                };
+                rungs.push(finish(&mut m, out, section, instr.line, notes));
+            }
+            _ => {
+                // Anything else (MOV, ADD, SHL, CNT, TMR, NOP, ...) is a
+                // function box executed while the condition is true.
+                let out = Out::Func {
+                    op: instr.op.clone(),
+                    args: instr.args.clone(),
+                    line: instr.line,
+                };
+                rungs.push(finish(&mut m, out, section, instr.line, notes));
+            }
+        }
+        i += 1;
+    }
+
+    if !m.buf.is_empty() {
+        warnings.push(format!(
+            "строка {}: программа заканчивается без выходной инструкции",
+            m.buf[0].line
+        ));
+    }
+    if !m.stack.is_empty() {
+        warnings.push(format!(
+            "конец секции: незакрытая параллельная ветка ({} блок(ов) STR)",
+            m.stack.len()
+        ));
+    }
+
+    for (i, r) in rungs.iter_mut().enumerate() {
+        r.index = i + 1;
+    }
+
+    (rungs, warnings)
+}
+
+fn finish(
+    m: &mut Machine,
+    out: Out,
+    section: usize,
+    line: usize,
+    notes: &HashMap<usize, Vec<String>>,
+) -> Rung {
+    let mut cond = m.acc.take();
+    if cond.is_none() {
+        // The controller keeps earlier `STR` blocks on its stack: an output
+        // that finds no fresh condition continues the previous branch.  This
+        // is how `STR a / STR b / CNT ... / OUT c` becomes "counter on b, coil
+        // on a".
+        cond = m.stack.pop();
+    }
+    let rung_line = if m.rung_line == 0 { line } else { m.rung_line };
+    m.cascadable = matches!(out, Out::Func { .. });
+    Rung {
+        index: 0,
+        line: rung_line,
+        cond,
+        out,
+        extra: Vec::new(),
+        instrs: std::mem::take(&mut m.buf),
+        notes: notes.get(&rung_line).cloned().unwrap_or_default(),
+        section,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rungs_of(text: &str) -> Vec<Rung> {
+        let program = crate::parser::parse(text);
+        program.sections.iter().flat_map(|s| s.rungs.clone()).collect()
+    }
+
+    #[test]
+    fn gstr_and_gout_become_one_grp_block() {
+        let text = "/CIOPRG YAS\n//NAME T\n//KEY 0\nPART 1\nGSTR #20060\nGOUT #00040\nEND\n";
+        let rungs = rungs_of(text);
+        assert_eq!(rungs.len(), 1, "GSTR+GOUT — один блок, а не две строки");
+        match &rungs[0].out {
+            Out::Func { op, args, .. } => {
+                assert_eq!(op, "GRP");
+                assert_eq!(args, &vec!["#20060".to_string(), "#00040".to_string()]);
+            }
+            other => panic!("ожидался GRP, получено {:?}", other),
+        }
+        assert_eq!(rungs[0].instrs.len(), 2, "обе мнемоники сохраняются");
+    }
+}
