@@ -26,3 +26,10 @@
 /gui-next/target/
 /target-next/
 /next-package/
+
+# Private acceptance fixtures/reports
+/acceptance-local/
+/samples/*.NAM
+/samples/*.nam
+/samples/*.lst.notes.tsv
+/samples/*.LST.notes.tsv

@@ -50,7 +50,7 @@ impl Editor {
     }
     pub fn show(&mut self,ctx:&egui::Context,doc:&mut Document)->bool{
         let mut finished=false;
-        egui::Window::new("Комментарий").id(egui::Id::new("note-editor")).collapsible(false).default_width(480.0).show(ctx,|ui|{
+        egui::Window::new("Комментарий").collapsible(false).default_width(480.0).show(ctx,|ui|{
             ui.strong(doc.target_title(&self.target));
             if self.unbound{
                 ui.colored_label(egui::Color32::from_rgb(210,148,36),"Старая привязка не подтверждена. Проверьте исходную сеть.");
@@ -131,9 +131,20 @@ fn csv_field(v:&str)->String{
     let v=if unsafe_start{format!("'{v}")}else{v.to_owned()};
     format!("\"{}\"",v.replace('"',"\"\""))
 }
-pub fn csv(doc:&Document)->String{
+pub fn signal_rows<'a>(doc:&'a Document,filter:&str,kind:usize,sort:usize)->Vec<&'a cioprg_ladder::signals::Signal>{
+    let needle=filter.trim().to_lowercase();
+    let mut rows:Vec<_>=doc.index.iter().filter(|s|{
+        let type_ok=match kind{1=>s.kind==Kind::Bit,2=>s.kind==Kind::Register,3=>s.kind==Kind::Word,_=>true};
+        type_ok&&(needle.is_empty()||display_address(&s.addr,s.kind).to_lowercase().contains(&needle)
+            ||doc.names.get(&s.addr).is_some_and(|n|n.short.to_lowercase().contains(&needle)||n.long.to_lowercase().contains(&needle))
+            ||doc.notes.signal(&s.addr).is_some_and(|n|n.to_lowercase().contains(&needle)))
+    }).collect();
+    match sort{1=>rows.sort_by_key(|s|std::cmp::Reverse(s.reads())),2=>rows.sort_by_key(|s|std::cmp::Reverse(s.writes())),3=>rows.sort_by_key(|s|std::cmp::Reverse(s.uses.len())),_=>{}}
+    rows
+}
+pub fn csv(doc:&Document,filter:&str,kind:usize,sort:usize)->String{
     let mut text=String::from("\u{feff}Address;Type;Short Name;Long Name;Source;Comment;Reads;Writes;Total Uses;Lines\n");
-    for s in doc.index.iter(){
+    for s in signal_rows(doc,filter,kind,sort){
         let addr=display_address(&s.addr,s.kind);
         let lines=s.uses.iter().map(|u|u.line.to_string()).collect::<Vec<_>>().join(", ");
         let fields=[addr.clone(),s.kind.ru().to_owned(),doc.names.short(&addr).unwrap_or("").into(),
@@ -178,6 +189,16 @@ mod tests{
         let c=Location{network:Network{section:1,offset:0},line:None};
         let mut h=History::default();h.record(a);h.record(a);h.record(b);
         assert_eq!(h.step(false),Some(a));h.record(c);assert!(!h.can_forward());assert_eq!(h.step(false),Some(a));
+    }
+    #[test]
+    fn csv_uses_same_filter_as_signal_table(){
+        let doc=Document::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../samples/demo.lst")).unwrap();
+        let rows=signal_rows(&doc,"#20010",1,2);
+        assert_eq!(rows.len(),1);
+        let text=csv(&doc,"#20010",1,2);
+        assert_eq!(text.lines().count(),2);
+        assert!(text.contains("#20010"));
+        assert!(signal_rows(&doc,"#20010",2,2).is_empty());
     }
     #[test]
     fn export_quotes_and_neutralizes_formulas(){

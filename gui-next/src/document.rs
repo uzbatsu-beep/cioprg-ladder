@@ -17,10 +17,13 @@ pub struct Document {
     pub notes:Notes,
     pub notes_error:Option<String>,
     pub name_errors:Vec<String>,
+    source_bytes:Vec<u8>,
 }
 impl Document {
     pub fn open(path: &Path) -> std::io::Result<Self> {
-        let program = cioprg_ladder::load(path)?;
+        let source_bytes=std::fs::read(path)?;
+        let source=std::str::from_utf8(&source_bytes).map_err(|e|std::io::Error::new(std::io::ErrorKind::InvalidData,e))?;
+        let program=cioprg_ladder::parser::parse(source);
         let index = Index::build(&program);
         let rows = program.sections.iter().enumerate().map(|(section, s)| {
             s.rungs.iter().enumerate().map(|(offset, rung)| {
@@ -34,7 +37,7 @@ impl Document {
         let geometry = crate::ladder::Cache::new(&program);
         let (names,name_errors)=engineering::auto_names(path);
         let (notes,notes_error)=engineering::note_read(path);
-        Ok(Self {path: path.to_owned(), program, index, rows, geometry,names,notes,notes_error,name_errors})
+        Ok(Self {path: path.to_owned(), program, index, rows, geometry,names,notes,notes_error,name_errors,source_bytes})
     }
     pub fn first(&self) -> Option<Network> {
         self.rows.iter().find_map(|r| r.first().map(|v| v.0))
@@ -68,6 +71,7 @@ impl Document {
     }
     pub fn save_note(&mut self,target:&Target,text:&str,confirm_binding:bool,confirm_delete:bool)->std::io::Result<()>{
         use std::io::{Error,ErrorKind};
+        if std::fs::read(&self.path)?!=self.source_bytes{return Err(Error::new(ErrorKind::InvalidData,"CIOPRG.LST изменён после открытия. Перечитайте файл перед записью комментария."));}
         if self.notes_error.is_some(){return Err(Error::new(ErrorKind::PermissionDenied,"Запись комментариев заблокирована"));}
         if text.contains('\0'){return Err(Error::new(ErrorKind::InvalidInput,"Нулевой символ не допускается"));}
         if text.trim().is_empty()&&self.stored_note(target).is_some()&&!confirm_delete{return Err(Error::new(ErrorKind::InvalidInput,"Подтвердите удаление"));}
@@ -153,6 +157,8 @@ mod engineering_tests{
         assert!(doc.save_note(&target,"change",false,false).is_err());
         assert_eq!(doc.stored_note(&target),Some(before.as_str()));
         assert_eq!(std::fs::read_to_string(&path).unwrap(),raw);
+        std::fs::write(&path,format!("{raw}\n")).unwrap();
+        assert!(doc.save_note(&target,"source changed",true,false).unwrap_err().to_string().contains("CIOPRG.LST"));
         let reopened=Document::open(&path).unwrap();
         assert!(reopened.notes_error.is_some());
         std::fs::remove_dir_all(dir).unwrap();

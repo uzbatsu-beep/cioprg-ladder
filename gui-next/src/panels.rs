@@ -86,7 +86,7 @@ pub fn inspector(ui:&mut egui::Ui, doc:&Document, selected:Option<Network>, pick
         }
     });
 }
-pub fn dock(ui:&mut egui::Ui,doc:&Document,tab:Tab,selected:Option<Network>,hits:&[Hit],source:Option<usize>,hit_pos:Option<usize>,signal_filter:&str,signal_sort:usize,action:&mut Option<Action>)->Option<(Network,usize)> {
+pub fn dock(ui:&mut egui::Ui,doc:&Document,tab:Tab,selected:Option<Network>,hits:&[Hit],source:Option<usize>,hit_pos:Option<usize>,signal_filter:&str,signal_sort:usize,signal_kind:usize,action:&mut Option<Action>)->Option<(Network,usize)> {
     let mut jump=None;
     match tab {
         Tab::Mnemonics=>{
@@ -99,17 +99,7 @@ pub fn dock(ui:&mut egui::Ui,doc:&Document,tab:Tab,selected:Option<Network>,hits
             });
         }
         Tab::Signals=>{
-            let needle=signal_filter.trim().to_lowercase();
-            let mut signals:Vec<_>=doc.index.iter().filter(|s|{
-                needle.is_empty()||s.addr.to_lowercase().contains(&needle)||doc.names.get(&s.addr).is_some_and(|n|n.short.to_lowercase().contains(&needle)||n.long.to_lowercase().contains(&needle))
-                    ||doc.notes.signal(&s.addr).is_some_and(|n|n.to_lowercase().contains(&needle))
-            }).collect();
-            match signal_sort{
-                1=>signals.sort_by_key(|s|std::cmp::Reverse(s.reads())),
-                2=>signals.sort_by_key(|s|std::cmp::Reverse(s.writes())),
-                3=>signals.sort_by_key(|s|std::cmp::Reverse(s.uses.len())),
-                _=>{}
-            }
+            let signals=engineering::signal_rows(doc,signal_filter,signal_kind,signal_sort);
             TableBuilder::new(ui).striped(true).resizable(true)
                 .column(Column::initial(90.0)).column(Column::remainder()).column(Column::auto()).column(Column::auto())
                 .header(21.0,|mut header|{
@@ -125,7 +115,7 @@ pub fn dock(ui:&mut egui::Ui,doc:&Document,tab:Tab,selected:Option<Network>,hits
                         row.col(|ui|{
                             let name=doc.names.short(&addr).or_else(||doc.names.long(&addr)).unwrap_or("");
                             let note=doc.notes.signal(&addr).unwrap_or("");
-                            ui.label(format!("{name} {}",note.lines().next().unwrap_or("")));
+                            ui.label(format!("{name} {}",note.lines().next().unwrap_or(""))).on_hover_text(format!("{name}\n{note}"));
                         });
                         row.col(|ui|{ui.label(s.reads().to_string());});
                         row.col(|ui|{ui.label(s.writes().to_string());});
