@@ -85,6 +85,13 @@ pub fn program_ascii(p: &Program) -> String {
         p.header.key,
         p.rung_count()
     );
+    let index = crate::signals::Index::build(p);
+    if !p.warnings.is_empty() || !index.warnings.is_empty() {
+        let _ = writeln!(s, "НЕПОДТВЕРЖДЁННЫЙ АНАЛИЗ");
+        for w in p.warnings.iter().chain(index.warnings.iter()) {
+            let _ = writeln!(s, "  {}", w);
+        }
+    }
     for sec in &p.sections {
         if sec.rungs.is_empty() {
             continue;

@@ -109,10 +109,34 @@ pub fn build(
     let mut rungs: Vec<Rung> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
 
+    let mut recovering = false;
     let mut i = 0usize;
     while i < instrs.len() {
         let instr = &instrs[i];
         let op = instr.op.as_str();
+        if recovering && !matches!(op, "STR" | "STR-NOT") {
+            warnings.push(format!("[ERROR PAR-RECOVERY] строка {}: {} пропущена после повреждения цепи", instr.line, op));
+            i += 1;
+            continue;
+        }
+        recovering = false;
+        let coil = matches!(op, "OUT" | "OUT-NOT" | "SET" | "RST");
+        let contact = CONTACT_OPS.contains(&op);
+        let join = matches!(op, "AND-STR" | "OR-STR");
+        let expected = if coil || contact { Some(1) } else { crate::instr::info(op).map(|info| info.params.len()) };
+        let malformed = expected.is_some_and(|n| n != instr.args.len())
+            || instr.args.iter().any(|a| a.is_empty())
+            || ((coil || contact) && instr.args.first().is_some_and(|a| crate::signals::classify(a) != crate::signals::Kind::Bit))
+            || (contact && !matches!(op, "STR" | "STR-NOT") && m.acc.is_none())
+            || (join && (m.stack.is_empty() || m.acc.is_none()));
+        let unsupported = expected.is_none();
+        if malformed || unsupported {
+            warnings.push(format!("[ERROR {}] строка {}: {} — {}", if unsupported { "PAR-UNSUPPORTED" } else { "PAR-INVALID" }, instr.line, instr.raw, if unsupported { "неподдерживаемая инструкция" } else { "некорректные операнды или состояние стека" }));
+            m = Machine::new();
+            recovering = true;
+            i += 1;
+            continue;
+        }
         if m.buf.is_empty() && m.acc.is_none() && m.stack.is_empty() {
             m.rung_line = instr.line;
         }
@@ -159,7 +183,8 @@ pub fn build(
             let out = if matches!(op, "OUT" | "OUT-NOT" | "SET" | "RST") {
                 if instr.args.is_empty() {
                     warnings.push(format!("строка {}: {} без адреса", instr.line, op));
-                    m.buf.clear();
+                    m = Machine::new();
+                    recovering = true;
                     i += 1;
                     continue;
                 }
@@ -204,9 +229,9 @@ pub fn build(
                 let negated = op == "OUT-NOT";
                 if instr.args.is_empty() {
                     warnings.push(format!("строка {}: {} без адреса", instr.line, op));
-                    m.buf.clear();
-                    m.acc = None;
-                    m.stack.clear();
+                    m = Machine::new();
+                    recovering = true;
+                    i += 1;
                     continue;
                 }
                 let out = Out::Coil {

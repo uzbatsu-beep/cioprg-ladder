@@ -191,7 +191,8 @@ impl Out {
     /// Доступное человеку имя действия: `OUT`, `MOV`, ...
     pub fn op(&self) -> &str {
         match self {
-            Out::Coil { kind, .. } => match kind {
+            Out::Coil { kind, negated, .. } => match kind {
+                CoilKind::Out if *negated => "OUT-NOT",
                 CoilKind::Out => "OUT",
                 CoilKind::Set => "SET",
                 CoilKind::Reset => "RST",
@@ -223,7 +224,6 @@ impl Instr {
         } else {
             rest.split(',')
                 .map(|a| a.trim().to_string())
-                .filter(|a| !a.is_empty())
                 .collect()
         };
         Instr {

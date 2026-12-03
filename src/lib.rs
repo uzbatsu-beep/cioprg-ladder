@@ -22,9 +22,9 @@ pub use model::{BitRef, Expr, Out, Program, Rung, Section};
 
 use std::path::Path;
 
-/// Read and parse a `.LST` file (any encoding, decoded lossily).
+/// Читает ASCII/UTF-8 (включая BOM); недопустимая кодировка — ошибка.
 pub fn load(path: &Path) -> std::io::Result<Program> {
     let bytes = std::fs::read(path)?;
-    let text = String::from_utf8_lossy(&bytes);
-    Ok(parser::parse(&text))
+    let text = std::str::from_utf8(&bytes).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    Ok(parser::parse(text))
 }

@@ -120,6 +120,7 @@ pub struct Index {
 impl Index {
     pub fn build(program: &Program) -> Index {
         let mut index = Index::default();
+        index.warnings.extend(program.warnings.iter().filter(|w| w.contains("PAR-UNSUPPORTED")).cloned());
         let mut global = 0usize;
         for (section, sec) in program.sections.iter().enumerate() {
             for rung in &sec.rungs {
@@ -187,10 +188,14 @@ impl Index {
         line: usize,
     ) {
         if instr::info(op).is_none() {
-            self.warnings.push(format!(
-                "строка {}: инструкция {} отсутствует в базе — роли операндов неизвестны",
-                line, op
-            ));
+            self.warnings.push(format!("[ERROR SIG-UNKNOWN] строка {}: инструкция {} отсутствует в базе — роли неизвестны", line, op));
+            return;
+        }
+        for arg in args {
+            if looks_like_address(arg) && classify(arg) == Kind::Constant {
+                self.warnings.push(format!("[ERROR SIG-ADDRESS] строка {}: некорректный адрес {}", line, arg));
+                return;
+            }
         }
 
         // BMOV S, n, D — передача n БАЙТ, а не n адресов.
@@ -259,6 +264,10 @@ impl Index {
             match (op, i) {
                 // GRP: группа из 8 бит — источник и приёмник
                 ("GRP", 0) | ("GRP", 1) => {
+                    if !base.raw.starts_with('#') || !base.raw.ends_with('0') || offset_addr(&base.raw, 7).is_none() {
+                        self.warnings.push(format!("[ERROR SIG-GRP] строка {}: неверный начальный адрес {}", line, base.raw));
+                        continue;
+                    }
                     for k in 0..8u64 {
                         if let Some(a) = offset_addr(&base.raw, k) {
                             push(self, &a, Width::Bit, k > 0);
@@ -270,6 +279,8 @@ impl Index {
                     push(self, &base.raw, Width::Register, false);
                     if let Some(a) = offset_addr(&base.raw, 1) {
                         push(self, &a, Width::Register, true);
+                    } else {
+                        self.warnings.push(format!("[ERROR SIG-OFFSET] строка {}: невозможно вычислить следующий регистр {}", line, base.raw));
                     }
                 }
                 _ => match kind {
@@ -287,6 +298,7 @@ impl Index {
                             ));
                         }
                     }
+                    Kind::Register => push(self, &base.raw, Width::Register, false),
                     _ => push(self, &base.raw, Width::Bit, false),
                 },
             }
@@ -327,6 +339,7 @@ impl Index {
             // регистры: 1 регистр = 2 байта
             Kind::Register => {
                 let count = bytes.div_ceil(2);
+                offset_addr(arg, count - 1).ok_or_else(|| format!("BMOV: переполнение или неверный регистр {}", arg))?;
                 for k in 0..count {
                     let addr = offset_addr(arg, k)
                         .ok_or_else(|| format!("BMOV: некорректный регистр {}", arg))?;
@@ -353,11 +366,12 @@ impl Index {
                         arg
                     ));
                 }
+                digits.checked_add((bytes - 1) * 10 + 7)
+                    .ok_or_else(|| format!("BMOV: переполнение адреса {}", arg))?;
                 for k in 0..bytes {
                     let byte = digits + k * 10;
-                    push(self, &format!("#{}", byte), Width::Byte, k > 0);
                     for b in 0..8 {
-                        push(self, &format!("#{}", byte + b), Width::Bit, true);
+                        push(self, &format!("#{:05}", byte + b), if b == 0 { Width::Byte } else { Width::Bit }, k != 0 || b != 0);
                     }
                 }
                 Ok(())
@@ -369,6 +383,8 @@ impl Index {
                 let digits: u64 = base
                     .parse()
                     .map_err(|_| format!("BMOV: некорректный словный адрес {}", arg))?;
+                if digits % 10 != 0 { return Err(format!("BMOV: невыровненное слово {}", arg)); }
+                digits.checked_add((count - 1) * 20).ok_or_else(|| format!("BMOV: переполнение адреса {}", arg))?;
                 for k in 0..count {
                     let word = digits + k * 20;
                     push(self, &format!("W#{}", word), Width::Word, k > 0);
@@ -426,42 +442,43 @@ impl Index {
 /// `M010` / `m10` → `M10`. Тип адреса сохраняется, поэтому словный `W#…`
 /// не смешивается с битовым `#…`.
 pub fn normalize(addr: &str) -> String {
-    let t = addr.trim();
-    let upper = t.to_ascii_uppercase();
-    if let Some(rest) = upper.strip_prefix("W#") {
-        return format!("W{}", rest);
-    }
-    if let Some(rest) = upper.strip_prefix('#') {
-        return rest.to_string();
-    }
-    if let Some(rest) = upper.strip_prefix('M') {
-        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-            let n: u64 = rest.parse().unwrap_or(0);
-            return format!("M{}", n);
+    let upper = addr.trim().to_ascii_uppercase();
+    let (prefix, digits) = if let Some(rest) = upper.strip_prefix("W#").or_else(|| upper.strip_prefix('W')) {
+        ("W", rest)
+    } else if let Some(rest) = upper.strip_prefix('#') {
+        ("", rest)
+    } else if upper.starts_with('M') {
+        ("M", &upper[1..])
+    } else {
+        ("", upper.as_str())
+    };
+    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        if let Ok(n) = digits.parse::<u64>() {
+            return if prefix == "M" { format!("M{}", n) } else { format!("{}{:05}", prefix, n) };
         }
     }
     upper
 }
 
-/// `#70025` → `Bit`, `M010` → `Register`, `W#30010` → `Word`.
+fn looks_like_address(raw: &str) -> bool {
+    let upper = raw.trim().to_ascii_uppercase();
+    upper.starts_with('#') || upper.starts_with("W#") ||
+        upper.chars().next().is_some_and(|c| matches!(c, 'M' | 'T' | 'C' | 'D' | 'B' | 'I'))
+}
+
+/// Классификация операнда, без предположений о диапазонах конкретной модели контроллера.
 pub fn classify(raw: &str) -> Kind {
-    let s = raw.trim();
-    if let Some(rest) = s.strip_prefix("W#").or_else(|| s.strip_prefix("w#")) {
-        if rest.chars().all(|c| c.is_ascii_digit()) {
-            return Kind::Word;
-        }
+    let upper = raw.trim().to_ascii_uppercase();
+    let valid = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u64>().is_ok();
+    if let Some(rest) = upper.strip_prefix("W#") {
+        if valid(rest) { return Kind::Word; }
     }
-    if let Some(rest) = s.strip_prefix('#') {
-        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-            return Kind::Bit;
-        }
+    if let Some(rest) = upper.strip_prefix('#') {
+        if valid(rest) && rest.as_bytes().last().is_some_and(|b| *b <= b'7') { return Kind::Bit; }
     }
-    let upper = s.to_ascii_uppercase();
     let mut chars = upper.chars();
     if let Some(first) = chars.next() {
-        if matches!(first, 'M' | 'T' | 'C' | 'D' | 'B' | 'I') && chars.all(|c| c.is_ascii_digit()) {
-            return Kind::Register;
-        }
+        if matches!(first, 'M' | 'T' | 'C' | 'D' | 'B' | 'I') && valid(chars.as_str()) { return Kind::Register; }
     }
     Kind::Constant
 }
@@ -474,6 +491,7 @@ pub fn bits_of_word(addr: &str) -> Option<Vec<String>> {
     if digits % 10 != 0 {
         return None;
     }
+    digits.checked_add(17)?;
     let mut out = Vec::with_capacity(16);
     for b in 0..8 {
         out.push(format!("#{}", digits + b));
@@ -503,7 +521,7 @@ pub fn offset_addr(addr: &str, delta: u64) -> Option<String> {
     let n: u64 = digits.parse().ok()?;
     // сохраняем исходную ширину записи: M012 + 1 → M013, #70025 + 1 → #70026
     let width = digits.len();
-    Some(format!("{}{:0width$}", prefix, n + delta, width = width))
+    Some(format!("{}{:0width$}", prefix, n.checked_add(delta)?, width = width))
 }
 
 /// Операнд -> ссылка на сигнал (или `None`, если это число).

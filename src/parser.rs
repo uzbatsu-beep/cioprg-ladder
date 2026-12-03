@@ -104,6 +104,8 @@ pub fn parse(text: &str) -> Program {
         let instr = Instr::parse(ln, t);
         if instr.op == "END" {
             sections[section].end_line = Some(ln);
+            cur = None;
+            pending_notes.clear();
             continue;
         }
         source_lines.push((ln, t.to_string()));
@@ -113,6 +115,9 @@ pub fn parse(text: &str) -> Program {
         instrs[section].push(instr);
     }
 
+    if header.magic.is_empty() {
+        warnings.push("[ERROR PAR-HEADER] отсутствует заголовок /CIOPRG".to_string());
+    }
     for (idx, list) in instrs.into_iter().enumerate() {
         // Сообщения и аварии не проходят через Ladder-машину.
         if matches!(
@@ -121,6 +126,9 @@ pub fn parse(text: &str) -> Program {
         ) {
             sections[idx].rungs.clear();
             continue;
+        }
+        if !list.is_empty() && sections[idx].end_line.is_none() {
+            warnings.push(format!("[ERROR PAR-END] строка {}: отсутствует END секции {}", sections[idx].line, sections[idx].title));
         }
         let (rungs, warn) = builder::build(&list, idx, &notes);
         sections[idx].rungs = rungs;

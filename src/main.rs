@@ -2,11 +2,12 @@
 
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use cioprg_ladder::model::{Out, Program, Rung};
-use cioprg_ladder::{ascii, check, html, parser, selftest};
+use cioprg_ladder::{ascii, check, html, selftest};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -39,8 +40,13 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
-            eprintln!("ошибка: {}", msg);
-            ExitCode::from(2)
+            if let Some(detail) = msg.strip_prefix("ANALYSIS: ") {
+                eprintln!("ошибка анализа: {}", detail);
+                ExitCode::from(1)
+            } else {
+                eprintln!("ошибка: {}", msg);
+                ExitCode::from(2)
+            }
         }
     }
 }
@@ -70,8 +76,14 @@ fn usage() {
 }
 
 fn load(path: &str) -> Result<Program, String> {
-    let bytes = fs::read(path).map_err(|e| format!("не удалось прочитать {}: {}", path, e))?;
-    Ok(parser::parse(&String::from_utf8_lossy(&bytes)))
+    cioprg_ladder::load(Path::new(path)).map_err(|e| format!("не удалось прочитать {} (требуется UTF-8): {}", path, e))
+}
+
+// Новый файл создаётся атомарно относительно проверки существования.
+fn write_new(path: &Path, data: &[u8]) -> Result<(), String> {
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)
+        .map_err(|e| format!("не удалось создать {} (укажите новый путь): {}", path.display(), e))?;
+    file.write_all(data).map_err(|e| format!("не удалось записать {}: {}", path.display(), e))
 }
 
 fn file_name(path: &str) -> String {
@@ -118,7 +130,7 @@ fn cmd_build(args: &[String]) -> Result<(), String> {
     let (file, out) = split_io(args, "html")?;
     let p = load(&file)?;
     let page = html::render(&p, &file_name(&file));
-    fs::write(&out, page.as_bytes()).map_err(|e| format!("не удалось записать {}: {}", out, e))?;
+    write_new(Path::new(&out), page.as_bytes())?;
     println!(
         "HTML: {}  ({} цепей, {} инструкций, {:.1} МБ)",
         out,
@@ -136,7 +148,7 @@ fn cmd_ascii(args: &[String]) -> Result<(), String> {
     let (file, out) = split_io(args, "txt")?;
     let p = load(&file)?;
     let text = ascii::program_ascii(&p);
-    fs::write(&out, text.as_bytes()).map_err(|e| format!("не удалось записать {}: {}", out, e))?;
+    write_new(Path::new(&out), text.as_bytes())?;
     println!("TXT: {}", out);
     Ok(())
 }
@@ -145,8 +157,9 @@ fn cmd_open(args: &[String]) -> Result<(), String> {
     let (file, _) = split_io(args, "html")?;
     let p = load(&file)?;
     let page = html::render(&p, &file_name(&file));
-    let out = env::temp_dir().join("cioprg-ladder-view.html");
-    fs::write(&out, page.as_bytes()).map_err(|e| format!("не удалось записать {}: {}", out.display(), e))?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let out = env::temp_dir().join(format!("cioprg-ladder-{}-{}.html", std::process::id(), stamp));
+    write_new(&out, page.as_bytes())?;
     #[cfg(windows)]
     {
         Command::new("cmd")
@@ -255,6 +268,7 @@ fn cmd_check(args: &[String]) -> Result<(), String> {
     let p = load(&file)?;
     let s = check::stats(&p);
     let rt = check::roundtrip(&p);
+    let index = cioprg_ladder::signals::Index::build(&p);
 
     println!("Файл:      {}", file);
     println!(
@@ -281,7 +295,7 @@ fn cmd_check(args: &[String]) -> Result<(), String> {
         s.signals, s.bits, s.words, s.registers
     );
     println!(
-        "Round-trip: {} ({}/{} инструкций)",
+        "Instruction coverage: {} ({}/{} инструкций)",
         if rt.ok() { "OK" } else { "РАСХОЖДЕНИЕ" },
         rt.actual,
         rt.expected
@@ -301,15 +315,20 @@ fn cmd_check(args: &[String]) -> Result<(), String> {
         println!("  · {}", w);
     }
 
+    println!("Замечаний индекса сигналов: {}", index.warnings.len());
+    for w in &index.warnings {
+        println!("  · {}", w);
+    }
     let mut ops: Vec<(&String, &usize)> = s.opcodes.iter().collect();
     ops.sort_by(|a, b| b.1.cmp(a.1));
     let line: Vec<String> = ops.iter().take(12).map(|(k, v)| format!("{}×{}", k, v)).collect();
     println!("Команды:   {}", line.join("  "));
 
-    if rt.ok() {
-        Ok(())
+    if !rt.ok() || !p.warnings.is_empty() || p.instr_count() == 0
+        || index.warnings.iter().any(|w| !w.contains("в последнем регистре используется только 1 байт")) {
+        Err("ANALYSIS: неполное покрытие или ошибки анализа; результат не подтверждён".to_string())
     } else {
-        Err("round-trip не совпал: модель не повторяет файл".to_string())
+        Ok(())
     }
 }
 
@@ -334,16 +353,20 @@ fn cmd_selftest(args: &[String]) -> Result<(), String> {
         return Err("не указан файл CIOPRG.LST".to_string());
     }
     let p = load(&file)?;
+    if !p.warnings.is_empty() || !check::roundtrip(&p).ok() {
+        return Err("ANALYSIS: INCONCLUSIVE — неполный разбор".to_string());
+    }
     match selftest::run(&p, trials) {
+        Ok(0) => Err("ANALYSIS: INCONCLUSIVE — 0 сравнений".to_string()),
         Ok(n) => {
-            println!("OK: {} сравнений дерева с списком инструкций", n);
+            println!("PASS: {} сравнений булевых условий (не симуляция контроллера)", n);
             Ok(())
         }
         Err(v) => {
             for line in &v {
                 println!("{}", line);
             }
-            Err("дерево и список инструкций расходятся".to_string())
+            Err("ANALYSIS: FAIL — дерево и список инструкций расходятся".to_string())
         }
     }
 }

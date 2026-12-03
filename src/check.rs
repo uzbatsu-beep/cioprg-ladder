@@ -1,4 +1,4 @@
-//! Diagnostics: statistics and a byte-exact round-trip of the instruction list.
+//! Статистика и проверка покрытия нормализованного списка инструкций, не побайтовый round-trip.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -86,7 +86,7 @@ impl RoundTrip {
 
 /// Re-emit every instruction from the rung model and compare it with the file.
 ///
-/// This proves that building the ladder did not lose or reorder anything.
+/// Проверяет порядок и наличие мнемоник, но не эквивалентность исполнения или полное содержимое файла.
 pub fn roundtrip(p: &Program) -> RoundTrip {
     let actual: Vec<String> = p
         .rungs()

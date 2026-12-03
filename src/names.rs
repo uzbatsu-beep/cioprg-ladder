@@ -223,7 +223,8 @@ impl Names {
 
     pub fn load(path: &Path) -> std::io::Result<Names> {
         let bytes = std::fs::read(path)?;
-        Ok(Names::parse_auto(&String::from_utf8_lossy(&bytes)))
+        let text = std::str::from_utf8(&bytes).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        Ok(Names::parse_auto(text.trim_start_matches('\u{feff}')))
     }
 
     /// Загрузить файл и пометить все имена источником/приоритетом.
@@ -275,15 +276,7 @@ fn split_names(line: &str) -> (String, String) {
 
 /// `#70025` и `70025` — один адрес; `m010` и `M010` — тоже.
 fn normalize(addr: &str) -> String {
-    let t = addr.trim().trim_start_matches('#');
-    let up = t.to_ascii_uppercase();
-    if let Some(rest) = up.strip_prefix('M') {
-        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-            let n: u64 = rest.parse().unwrap_or(0);
-            return format!("M{}", n);
-        }
-    }
-    t.to_string()
+    crate::signals::normalize(addr)
 }
 
 #[cfg(test)]
