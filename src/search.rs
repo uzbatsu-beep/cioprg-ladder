@@ -10,6 +10,7 @@ pub enum HitKind {
     Read,
     /// Адрес найден как приёмник (роль — запись).
     Write,
+    ReadWrite,
     /// Совпадение по мнемонике инструкции.
     Instruction,
     /// Совпадение по тексту строки.
@@ -21,6 +22,7 @@ impl HitKind {
         match self {
             HitKind::Read => "чтение",
             HitKind::Write => "запись",
+            HitKind::ReadWrite => "чтение/запись",
             HitKind::Instruction => "инструкция",
             HitKind::Text => "текст",
         }
@@ -86,7 +88,8 @@ pub fn run(program: &Program, index: &Index, query: &str) -> Vec<Hit> {
                     line: u.line,
                     kind: match u.role {
                         crate::instr::Role::Write => HitKind::Write,
-                        _ => HitKind::Read,
+                        crate::instr::Role::ReadWrite => HitKind::ReadWrite,
+                        crate::instr::Role::Read => HitKind::Read,
                     },
                     what: format!("{} · {}", q, u.op),
                 });
@@ -103,14 +106,12 @@ pub fn run(program: &Program, index: &Index, query: &str) -> Vec<Hit> {
             global += 1;
             let text = rung.text().to_lowercase();
             if by_op {
-                if rung.instrs.iter().any(|i| i.op.eq_ignore_ascii_case(&upper))
-                    || rung.outputs().any(|o| o.op().eq_ignore_ascii_case(&upper))
-                {
+                if let Some(line) = rung.instrs.iter().find(|i| i.op.eq_ignore_ascii_case(&upper) || (upper == "GRP" && i.op == "GSTR")).map(|i| i.line) {
                     hits.push(Hit {
                         rung: global,
                         section,
                         rung_index: rung.index,
-                        line: rung.line,
+                        line,
                         kind: HitKind::Instruction,
                         what: upper.clone(),
                     });
@@ -120,7 +121,7 @@ pub fn run(program: &Program, index: &Index, query: &str) -> Vec<Hit> {
                     rung: global,
                     section,
                     rung_index: rung.index,
-                    line: rung.line,
+                    line: rung.instrs.iter().find(|i| i.raw.to_lowercase().contains(&lower)).map_or(rung.line, |i| i.line),
                     kind: HitKind::Text,
                     what: q.to_string(),
                 });
@@ -138,7 +139,7 @@ fn finish(mut hits: Vec<Hit>) -> Vec<Hit> {
     hits.dedup_by(|a, b| {
         a.rung == b.rung
             && a.kind == b.kind
-            && !matches!(a.kind, HitKind::Read | HitKind::Write)
+            && !matches!(a.kind, HitKind::Read | HitKind::Write | HitKind::ReadWrite)
     });
     hits
 }

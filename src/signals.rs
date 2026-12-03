@@ -132,38 +132,44 @@ impl Index {
     }
 
     fn add_rung(&mut self, _program: &Program, section: usize, global: usize, rung: &Rung) {
-        if let Some(cond) = &rung.cond {
-            let mut contacts = Vec::new();
-            cond.contacts(&mut contacts);
-            for (bit, negated) in contacts {
-                self.push(
-                    &bit,
-                    Use {
-                        rung: global,
-                        section,
-                        rung_index: rung.index,
-                        line: rung.line,
-                        op: if negated { "STR-NOT/AND-NOT" } else { "STR/AND/OR" }.to_string(),
-                        role: Role::Read,
-                        place: Where::Contact { negated },
-                        width: Width::Bit,
-                        covered: false,
-                    },
-                );
+        // Source opcodes and positions follow the actual condition.
+        for source in &rung.condition_instrs {
+            if !matches!(source.op.as_str(), "STR" | "STR-NOT" | "AND" | "AND-NOT" | "OR" | "OR-NOT") {
+                continue;
             }
+            let Some(raw) = source.args.first() else { continue; };
+            self.push(&BitRef::new(raw), Use {
+                rung: global,
+                section,
+                rung_index: rung.index,
+                line: source.line,
+                op: source.op.clone(),
+                role: Role::Read,
+                place: Where::Contact { negated: source.op.ends_with("-NOT") },
+                width: Width::Bit,
+                covered: false,
+            });
         }
-
+        let mut coils = rung.instrs.iter().filter(|i| matches!(i.op.as_str(), "OUT" | "OUT-NOT" | "SET" | "RST"));
         for out in rung.outputs() {
             match out {
                 Out::Coil { bit, .. } => {
+                    let Some(source) = coils.next() else {
+                        self.warnings.push(format!("[ERROR SIG-SOURCE] строка {}: не найдена мнемоника катушки {}", rung.line, bit.raw));
+                        continue;
+                    };
+                    if source.op != out.op() || source.args.first() != Some(&bit.raw) {
+                        self.warnings.push(format!("[ERROR SIG-SOURCE] строка {}: несоответствие катушки исходной инструкции", source.line));
+                        continue;
+                    }
                     self.push(
                         bit,
                         Use {
                             rung: global,
                             section,
                             rung_index: rung.index,
-                            line: rung.line,
-                            op: out.op().to_string(),
+                            line: source.line,
+                            op: source.op.clone(),
                             role: Role::Write,
                             place: Where::Output,
                             width: Width::Bit,
@@ -172,6 +178,28 @@ impl Index {
                     );
                 }
                 Out::Func { op, args, line } => {
+                    if op == "GRP" {
+                        let pair = rung.instrs.windows(2).find(|p| p[0].line == *line && p[0].op == "GSTR" && p[1].op == "GOUT");
+                        if let Some(pair) = pair {
+                            for (param, source) in pair.iter().enumerate() {
+                                if let Some(arg) = source.args.first() {
+                                    for k in 0..8u64 {
+                                        if let Some(addr) = offset_addr(arg, k) {
+                                            self.push(&BitRef::new(&addr), Use {
+                                                rung: global, section, rung_index: rung.index,
+                                                line: source.line, op: source.op.clone(),
+                                                role: if param == 0 { Role::Read } else { Role::Write },
+                                                place: Where::Operand { index: param },
+                                                width: Width::Bit, covered: k > 0,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        // Explicit GRP mnemonic, if present in a listing, retains its own line.
+                    }
                     self.add_function(section, global, rung, op, args, *line);
                 }
             }

@@ -2820,14 +2820,14 @@ mod app {
         let formulas: Vec<String> = sig
             .uses
             .iter()
-            .filter(|u| u.role == Role::Write)
-            .map(|u| format!("{} ({})", u.rung_index, u.op))
+            .filter(|u| matches!(u.role, Role::Write | Role::ReadWrite))
+            .map(|u| format!("сеть {}, стр. {} ({})", u.rung, u.line, u.op))
             .collect();
         let usages: Vec<String> = sig
             .uses
             .iter()
-            .filter(|u| u.role != Role::Write)
-            .map(|u| format!("{}", u.rung_index))
+            .filter(|u| matches!(u.role, Role::Read | Role::ReadWrite))
+            .map(|u| format!("сеть {}, стр. {} ({})", u.rung, u.line, u.op))
             .collect();
 
         g.text(x, y, "CROSS REFERENCE", COL_DIM, true);

@@ -244,6 +244,9 @@ pub struct Rung {
     pub line: usize,
     /// `None` means the rung is unconditional (a wire straight to the box).
     pub cond: Option<Expr>,
+    /// Original instructions of the condition, including a restored STR branch.
+    /// Kept separate from instrs to preserve the original listing order.
+    pub condition_instrs: Vec<Instr>,
     pub out: Out,
     /// Дополнительные выходные инструкции той же цепи: `TMR M021,20` + `OUT #40065`
     /// рисуются подряд после общего условия (каскад выходов).
