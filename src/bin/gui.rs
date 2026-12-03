@@ -143,6 +143,9 @@ mod app {
 
     const TOOLBAR_H: i32 = 48;
     const LADDER_HEADER_H: i32 = 36;
+    const SEARCH_X: i32 = 62;
+    const SEARCH_MAX_W: i32 = 300;
+    const LIBRARY_BUTTON_W: i32 = 36;
     const ZOOM_MIN: f64 = 0.4;
     const ZOOM_MAX: f64 = 2.5;
     const ZOOM_STEP: f64 = 0.15;
@@ -198,6 +201,38 @@ mod app {
             (Rect::new(x + 36, y, x + 108, y + 26), CMD_ZOOM_RESET),
             (Rect::new(x + 112, y, x + TOTAL, y + 26), CMD_ZOOM_IN),
         ])
+    }
+
+    fn library_button(client: Rect) -> Option<Rect> {
+        if client.w() < SEARCH_X + 40 + LIBRARY_BUTTON_W + 24 {
+            return None;
+        }
+        Some(Rect::new(client.right - 8 - LIBRARY_BUTTON_W, 8,
+            client.right - 8, TOOLBAR_H - 8))
+    }
+
+    fn search_width(client: Rect) -> i32 {
+        let end = library_button(client).map(|r| r.left - 12).unwrap_or(client.right - 8);
+        (end - SEARCH_X).clamp(0, SEARCH_MAX_W)
+    }
+
+    #[cfg(test)]
+    mod toolbar_tests {
+        use super::*;
+        #[test]
+        fn library_icon_and_search_do_not_overlap() {
+            for width in [162, 250, 400, 1045, 1500] {
+                let client = Rect::new(0, 0, width, 600);
+                let r = library_button(client).unwrap();
+                assert_eq!(r.right, width - 8);
+                assert!(r.bottom < TOOLBAR_H);
+                assert!(SEARCH_X + search_width(client) <= r.left - 12);
+                assert!(r.contains(r.left + 1, r.top + 1));
+            }
+            let narrow = Rect::new(0, 0, 100, 600);
+            assert!(library_button(narrow).is_none());
+            assert!(SEARCH_X + search_width(narrow) <= narrow.right);
+        }
     }
 
     fn ladder_content(area: Rect) -> Rect {
@@ -1447,6 +1482,26 @@ mod app {
         }
     }
 
+    // Векторная пиктограмма раскрытой книги, без сторонних шрифтов/библиотек.
+    unsafe fn draw_library_button(g: &Gfx, client: Rect) {
+        let Some(r) = library_button(client) else { return };
+        g.round_rect(r, COL_PANEL, COL_LINE, 5);
+        let cx = (r.left + r.right) / 2;
+        let cy = (r.top + r.bottom) / 2;
+        let c = COL_ACCENT;
+        g.line(cx - 10, cy - 8, cx - 10, cy + 6, 1, c);
+        g.line(cx - 10, cy - 8, cx, cy - 5, 1, c);
+        g.line(cx - 10, cy + 6, cx, cy + 9, 1, c);
+        g.line(cx, cy - 5, cx, cy + 9, 1, c);
+        g.line(cx, cy - 5, cx + 10, cy - 8, 1, c);
+        g.line(cx + 10, cy - 8, cx + 10, cy + 6, 1, c);
+        g.line(cx + 10, cy + 6, cx, cy + 9, 1, c);
+        g.line(cx - 7, cy - 3, cx - 3, cy - 2, 1, c);
+        g.line(cx + 3, cy - 2, cx + 7, cy - 3, 1, c);
+        g.line(cx - 7, cy + 1, cx - 3, cy + 2, 1, c);
+        g.line(cx + 3, cy + 2, cx + 7, cy + 1, 1, c);
+    }
+
     unsafe fn paint(hwnd: Hwnd, app: &App) {
         let Some(paint) = PaintSession::begin(hwnd) else { return; };
         let hdc = paint.hdc;
@@ -1461,12 +1516,7 @@ mod app {
         g.fill(toolbar, COL_PANEL);
         g.line(0, TOOLBAR_H - 1, client.w(), TOOLBAR_H - 1, 1, COL_LINE);
         g.text(10, 14, "Поиск:", COL_DIM, true);
-        let hint = if app.program.is_some() {
-            "F3/Shift+F3 — поиск · F1 — библиотека · F7/F8/F9 — вкладки · Ctrl+M — комментарий"
-        } else {
-            "Файл → Открыть…   ·   F1 — библиотека инструкций"
-        };
-        g.text(520, 14, hint, COL_DIM, false);
+        draw_library_button(&g, client);
 
         let bottom_top = client.bottom - app.bottom_h;
         let ladder_area = Rect::new(app.left_w, TOOLBAR_H, client.right - app.right_w, bottom_top);
@@ -1599,6 +1649,10 @@ mod app {
     unsafe fn on_click(hwnd: Hwnd, app: &mut App, x: i32, y: i32) {
         let mut client = Rect::default();
         GetClientRect(hwnd, &mut client);
+        if library_button(client).is_some_and(|r| r.contains(x, y)) {
+            show_library(hwnd, app.lang);
+            return;
+        }
         if handle_panel_click(hwnd, app, x, y, client) {
             return;
         }
@@ -1708,16 +1762,18 @@ mod app {
 
     /// Дочерние элементы принадлежат родительскому окну; вложенные уведомления защищены dispatch.
     unsafe fn create_children(hwnd: Hwnd, app: &mut App) -> bool {
+                let mut client = Rect::default();
+                GetClientRect(hwnd, &mut client);
                 let instance = GetModuleHandleW(null());
                 let edit = CreateWindowExW(
                     0,
                     wide("EDIT").as_ptr(),
                     wide("").as_ptr(),
                     WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_LEFT | ES_AUTOHSCROLL,
-                    40,
-                    38,
-                    300,
-                    24,
+                    SEARCH_X,
+                    10,
+                    search_width(client),
+                    26,
                     hwnd,
                     ID_EDIT as usize as *mut c_void,
                     instance,
@@ -1768,7 +1824,7 @@ mod app {
                 let mut client = Rect::default();
                 GetClientRect(hwnd, &mut client);
                 if !app.edit.is_null() {
-                    SetWindowPos(app.edit, null_mut(), 62, 10, 300, 26, 0);
+                    SetWindowPos(app.edit, null_mut(), SEARCH_X, 10, search_width(client), 26, 0);
                 }
                 if !app.list.is_null() {
                     let h = (client.bottom - app.bottom_h - TOOLBAR_H).max(50);
@@ -2606,18 +2662,6 @@ mod app {
             return true;
         }
 
-        let info_area = Rect::new(client.right - app.right_w, TOOLBAR_H, client.right, client.bottom);
-        if info_area.contains(x, y) {
-            let toggle = Rect::new(info_area.left + 12, info_area.bottom - 30, info_area.left + 96, info_area.bottom - 8);
-            if toggle.contains(x, y) {
-                app.lang = match app.lang {
-                    Lang::Ru => Lang::En,
-                    Lang::En => Lang::Ru,
-                };
-                InvalidateRect(hwnd, null(), 1);
-                return true;
-            }
-        }
         false
     }
 
@@ -2665,7 +2709,6 @@ mod app {
 
         let Some(program) = &app.program else {
             g.text(x, y, "Файл не открыт", COL_TEXT, true);
-            draw_lang_badge(g, app, area);
             return;
         };
         let Some((sec, idx)) = app.current() else { return };
@@ -2827,17 +2870,6 @@ mod app {
             let s = format!("Поиск: {} совпадений", app.hits.len());
             g.text(x, area.bottom - 54, &s, COL_ACCENT, true);
         }
-        draw_lang_badge(g, app, Rect::new(area.left, area.top + app.info_scroll, area.right, area.bottom + app.info_scroll));
-    }
-
-    unsafe fn draw_lang_badge(g: &Gfx, app: &App, area: Rect) {
-        let r = Rect::new(area.left + 12, area.bottom - 30, area.left + 96, area.bottom - 8);
-        g.round_rect(r, 0x00EE_F2F6, COL_LINE, 3);
-        let label = match app.lang {
-            Lang::Ru => "RU  |  EN",
-            Lang::En => "EN  |  RU",
-        };
-        g.text(r.left + 8, r.top + 4, label, COL_DIM, false);
     }
 
     /// Блок cross-reference: где формируется и где используется сигнал.
