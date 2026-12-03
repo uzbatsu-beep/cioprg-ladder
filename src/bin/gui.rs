@@ -25,6 +25,7 @@ mod app {
     use cioprg_ladder::notes::Notes;
     use cioprg_ladder::search::{self, Hit};
     use cioprg_ladder::signals::Index;
+    use cioprg_ladder::theme::{Colors, Mode, Palette, Settings};
 
     // ---------------------------------------------------------------- win32
 
@@ -49,6 +50,11 @@ mod app {
     const WM_COMMAND: u32 = 0x0111;
     const WM_KEYDOWN: u32 = 0x0100;
     const WM_CONTEXTMENU: u32 = 0x007B;
+    const WM_SETTINGCHANGE: u32 = 0x001A;
+    const WM_ERASEBKGND: u32 = 0x0014;
+    const WM_DRAWITEM: u32 = 0x002B;
+    const WM_MEASUREITEM: u32 = 0x002C;
+    const WM_MOUSELEAVE: u32 = 0x02A3;
     const WM_LBUTTONDOWN: u32 = 0x0201;
     const WM_MOUSEWHEEL: u32 = 0x020A;
     const WM_MOUSEMOVE: u32 = 0x0200;
@@ -79,6 +85,11 @@ mod app {
     const MF_STRING: u32 = 0x0000;
     const MF_POPUP: u32 = 0x0010;
     const MF_SEPARATOR: u32 = 0x0800;
+    const MF_RIGHTJUSTIFY: u32 = 0x4000;
+    const MF_CHECKED: u32 = 0x0008;
+    const LBS_OWNERDRAWFIXED: u32 = 0x0010;
+    const LBS_HASSTRINGS: u32 = 0x0040;
+    const BS_OWNERDRAW: u32 = 0x000B;
 
     const MB_ICONERROR: u32 = 0x10;
     const MB_ICONINFORMATION: u32 = 0x40;
@@ -89,16 +100,6 @@ mod app {
     const VK_OEM_PLUS: usize = 0xBB;
     const VK_OEM_MINUS: usize = 0xBD;
 
-    const COL_BG: u32 = 0x00F2_F4F7; // BGR
-    const COL_PANEL: u32 = 0x00FF_FFFF;
-    const COL_LINE: u32 = 0x00C9_D2DC;
-    const COL_TEXT: u32 = 0x0018_1F26;
-    const COL_DIM: u32 = 0x0080_8A94;
-    const COL_ACCENT: u32 = 0x00AC_5B00;
-    const COL_HILITE: u32 = 0x00C8_E6FC; // подсветка выбранного
-    const COL_WIRE: u32 = 0x0027_2F36;
-    const COL_NC: u32 = 0x001C_1CB9;
-    const COL_BOX: u32 = 0x00AA_4D00; // рамка блока
 
     const CMD_OPEN: usize = 1001;
     const CMD_RELOAD: usize = 1002;
@@ -126,6 +127,9 @@ mod app {
     const CMD_NOTE_NET: usize = 1050;
     const CMD_NOTE_SIG: usize = 1051;
     const CMD_LIBRARY: usize = 1052;
+    const CMD_THEME_TOGGLE: usize = 1060;
+    const CMD_THEME_BASE: usize = 1061;
+    const CMD_PALETTE_BASE: usize = 1070;
     const ID_DLG_EDIT: i32 = 1;
     const ID_DLG_OK: i32 = 2;
     const ID_DLG_CANCEL: i32 = 3;
@@ -426,6 +430,9 @@ mod app {
         fn GetMenu(hwnd: Hwnd) -> Hmenu;
         fn DestroyMenu(menu: Hmenu) -> i32;
         fn DrawMenuBar(hwnd: Hwnd) -> i32;
+        fn RedrawWindow(hwnd:Hwnd,rect:*const Rect,region:*mut c_void,flags:u32)->i32;
+        fn DrawFocusRect(hdc:Hdc,rect:*const Rect)->i32;
+        fn TrackMouseEvent(event:*mut TrackMouse)->i32;
         fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
         fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
         fn MessageBoxW(hwnd: Hwnd, text: *const u16, caption: *const u16, flags: u32) -> i32;
@@ -450,6 +457,13 @@ mod app {
         fn GlobalUnlock(memory: *mut c_void) -> i32;
         fn GlobalFree(memory: *mut c_void) -> *mut c_void;
         fn SetLastError(code: u32);
+    }
+
+    #[link(name="dwmapi")]
+    extern "system" {fn DwmSetWindowAttribute(hwnd:Hwnd,attr:u32,value:*const c_void,size:u32)->i32;}
+    #[link(name="advapi32")]
+    extern "system" {
+        fn RegGetValueW(key:*mut c_void,subkey:*const u16,value:*const u16,flags:u32,ty:*mut u32,data:*mut c_void,size:*mut u32)->i32;
     }
 
     #[link(name = "comdlg32")]
@@ -481,6 +495,7 @@ mod app {
         fn CreatePen(style: i32, width: i32, color: u32) -> Hpen;
         fn SetTextColor(hdc: Hdc, color: u32) -> u32;
         fn SetBkMode(hdc: Hdc, mode: i32) -> i32;
+        fn SetBkColor(hdc:Hdc,color:u32)->u32;
         fn TextOutW(hdc: Hdc, x: i32, y: i32, text: *const u16, len: i32) -> i32;
         fn GetTextExtentPoint32W(hdc: Hdc, text: *const u16, len: i32, size: *mut Size) -> i32;
         fn MoveToEx(hdc: Hdc, x: i32, y: i32, old: *mut Point) -> i32;
@@ -491,6 +506,16 @@ mod app {
         fn RestoreDC(hdc: Hdc, saved: i32) -> i32;
         fn IntersectClipRect(hdc: Hdc, l: i32, t: i32, r: i32, b: i32) -> i32;
     }
+
+    #[repr(C)]
+    struct DrawItem {
+        ctl_type:u32, ctl_id:u32, item_id:u32, item_action:u32, item_state:u32,
+        hwnd_item:Hwnd, hdc:Hdc, rect:Rect, item_data:usize,
+    }
+    #[repr(C)]
+    struct MeasureItem {ctl_type:u32,ctl_id:u32,item_id:u32,item_width:u32,item_height:u32,item_data:usize}
+    #[repr(C)]
+    struct TrackMouse {size:u32,flags:u32,hwnd:Hwnd,hover_time:u32}
 
     #[repr(C)]
     struct Size {
@@ -507,6 +532,179 @@ mod app {
 
     fn wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    // All UI state belongs to the GUI thread. No mutable global raw pointers.
+    thread_local! {
+        static SETTINGS:Cell<Settings>=const{Cell::new(Settings::DEFAULT)};
+        static COLORS:Cell<Colors>=const{Cell::new(Colors::new(false,Palette::Blue))};
+        static BRUSHES:RefCell<std::collections::BTreeMap<u32,GdiOwned>>=RefCell::new(std::collections::BTreeMap::new());
+        static MAIN_WINDOW:Cell<Hwnd>=const{Cell::new(null_mut())};
+        static HOVER:Cell<Option<(i32,i32)>>=const{Cell::new(None)};
+    }
+    fn colors()->Colors{COLORS.with(Cell::get)}
+    fn settings()->Settings{SETTINGS.with(Cell::get)}
+    fn appearance_path()->Option<PathBuf>{
+        std::env::var_os("LOCALAPPDATA").filter(|s|!s.is_empty()).map(|p|PathBuf::from(p).join("cioprg-ladder").join("appearance.conf"))
+    }
+    unsafe fn system_dark()->bool{
+        let mut value=1u32;let mut len=4u32;
+        let status=RegGetValueW((-2147483647i32 as isize) as *mut c_void,
+            wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").as_ptr(),
+            wide("AppsUseLightTheme").as_ptr(),0x10,null_mut(),(&mut value as *mut u32).cast(),&mut len);
+        status==0&&len==4&&value==0
+    }
+    unsafe fn resolve(s:Settings){
+        SETTINGS.with(|v|v.set(s));
+        COLORS.with(|v|v.set(Colors::new(s.mode.dark(if s.mode==Mode::System{system_dark()}else{false}),s.palette)));
+    }
+    unsafe fn initialize_appearance(){
+        if let Some(path)=appearance_path(){
+            match Settings::load(&path){
+                Ok(s)=>resolve(s),
+                Err(e)=>message(null_mut(),&format!("Настройки оформления не прочитаны. Используется Classic Light.\n{e}"),true),
+            }
+        }
+    }
+    unsafe fn brush(color:u32)->Hbrush{
+        // Brushes are cached by colour, not deleted during WM_CTLCOLOR.
+        BRUSHES.with(|cache|{
+            let mut cache=cache.borrow_mut();
+            cache.entry(color).or_insert_with(||GdiOwned(CreateSolidBrush(color))).0
+        })
+    }
+    unsafe fn refresh_appearance(hwnd:Hwnd){
+        if hwnd.is_null()||IsWindow(hwnd)==0{return;}
+        let dark=colors().dark as i32;
+        // Supported DWM attribute; unsupported systems retain native caption.
+        let _=DwmSetWindowAttribute(hwnd,20,(&dark as *const i32).cast(),4);
+        RedrawWindow(hwnd,null(),null_mut(),0x0001|0x0004|0x0080|0x0400);
+    }
+    unsafe fn refresh_all(origin:Hwnd,rebuild:bool){
+        let main=MAIN_WINDOW.with(Cell::get);
+        let lib=LIB_WINDOW.with(Cell::get);
+        for window in [main,lib]{
+            if window.is_null()||IsWindow(window)==0{continue;}
+            if rebuild{
+                if window==main{rebuild_menu(window);}else{rebuild_library_menu(window);}
+            }
+            refresh_appearance(window);
+        }
+        if origin!=main&&origin!=lib{refresh_appearance(origin);}
+    }
+    unsafe fn appearance_command(hwnd:Hwnd,id:usize)->bool{
+        let mut next=settings();
+        if id==CMD_THEME_TOGGLE{
+            next.mode=if colors().dark{Mode::Light}else{Mode::Dark};
+        }else if let Some(mode)=id.checked_sub(CMD_THEME_BASE).and_then(|i|Mode::ALL.get(i)){
+            next.mode=*mode;
+        }else if let Some(palette)=id.checked_sub(CMD_PALETTE_BASE).and_then(|i|Palette::ALL.get(i)){
+            next.palette=*palette;
+        }else{return false;}
+        resolve(next);
+        refresh_all(hwnd,true);
+        let result=appearance_path().ok_or_else(||std::io::Error::new(std::io::ErrorKind::NotFound,"LOCALAPPDATA отсутствует")).and_then(|p|next.save(&p));
+        if let Err(e)=result{message(hwnd,&format!("Оформление изменено, но настройки не сохранены:\n{e}"),true);}
+        true
+    }
+    unsafe fn append_appearance_menu(bar:Hmenu){
+        let s=settings();
+        let palette=CreatePopupMenu();
+        for (i,p) in Palette::ALL.into_iter().enumerate(){
+            AppendMenuW(palette,MF_STRING|if p==s.palette{MF_CHECKED}else{0},CMD_PALETTE_BASE+i,wide(p.name()).as_ptr());
+        }
+        AppendMenuW(bar,MF_POPUP|MF_RIGHTJUSTIFY,palette as usize,wide(&format!("Палитра: {}",s.palette.name())).as_ptr());
+        let modes=CreatePopupMenu();
+        for (i,m) in Mode::ALL.into_iter().enumerate(){
+            let label=match m{Mode::Light=>"Светлая",Mode::Dark=>"Тёмная",Mode::System=>"Как в Windows"};
+            AppendMenuW(modes,MF_STRING|if m==s.mode{MF_CHECKED}else{0},CMD_THEME_BASE+i,wide(label).as_ptr());
+        }
+        AppendMenuW(bar,MF_POPUP,modes as usize,wide("Тема").as_ptr());
+        AppendMenuW(bar,MF_STRING,CMD_THEME_TOGGLE,wide(if colors().dark{"☀"}else{"☾"}).as_ptr());
+    }
+    unsafe fn rebuild_library_menu(hwnd:Hwnd){
+        let bar=CreateMenu();
+        append_appearance_menu(bar);
+        let old=GetMenu(hwnd);
+        if SetMenu(hwnd,bar)!=0{
+            if !old.is_null(){DestroyMenu(old);}
+            DrawMenuBar(hwnd);
+        }else{DestroyMenu(bar);}
+    }
+    unsafe fn appearance_message(hwnd:Hwnd,msg:u32,wparam:usize,lparam:isize)->Option<isize>{
+        // These callbacks must not borrow App: native controls send them synchronously.
+        match msg{
+            WM_SETTINGCHANGE=>{
+                if settings().mode==Mode::System{
+                    let old=colors();
+                    resolve(settings());
+                    if old!=colors(){refresh_all(hwnd,true);}
+                }
+                None
+            }
+            WM_ERASEBKGND=>{
+                let mut r=Rect::default();GetClientRect(hwnd,&mut r);
+                FillRect(wparam as Hdc,&r,brush(colors().bg));
+                Some(1)
+            }
+            0x0133|0x0134|0x0135|0x0136|0x0138=>{
+                let hdc=wparam as Hdc;let c=colors();
+                SetTextColor(hdc,c.text);SetBkColor(hdc,c.panel);SetBkMode(hdc,2);
+                Some(brush(c.panel) as isize)
+            }
+            WM_MEASUREITEM if lparam!=0=>{
+                let m=&mut *(lparam as *mut MeasureItem);
+                if m.ctl_type==2&&(m.ctl_id==ID_LIST as u32||m.ctl_id==3003){
+                    m.item_height=18;Some(1)
+                }else{None}
+            }
+            WM_DRAWITEM if lparam!=0=>{
+                let d=&*(lparam as *const DrawItem);
+                if d.ctl_type==2||d.ctl_type==4{draw_native_item(d);Some(1)}else{None}
+            }
+            _=>None,
+        }
+    }
+    unsafe fn draw_native_item(d:&DrawItem){
+        let c=colors();
+        let selected=d.item_state&1!=0;
+        let disabled=d.item_state&4!=0;
+        let saved=SaveDC(d.hdc);
+        if saved==0{return;}
+        IntersectClipRect(d.hdc,d.rect.left,d.rect.top,d.rect.right,d.rect.bottom);
+        {
+            let g=Gfx::new(d.hdc,1.0);
+            if d.ctl_type==2{
+                g.fill(d.rect,if selected{c.selection}else{c.panel});
+                if selected{g.fill(Rect::new(d.rect.left,d.rect.top,d.rect.left+3,d.rect.bottom),c.accent);}
+                if d.item_id!=u32::MAX{
+                    let len=SendMessageW(d.hwnd_item,0x018A,d.item_id as usize,0); // LB_GETTEXTLEN
+                    if len>=0{
+                        let mut text=vec![0u16;len as usize+1];
+                        let n=SendMessageW(d.hwnd_item,0x0189,d.item_id as usize,text.as_mut_ptr() as isize); // LB_GETTEXT
+                        if n>=0&&n<=len{g.text(d.rect.left+7,d.rect.top+2,&String::from_utf16_lossy(&text[..n as usize]),if disabled{c.dim}else{c.text},false);}
+                    }
+                }
+            }else{
+                g.fill(d.rect,c.bg);
+                g.round_rect(d.rect,if selected{c.pressed}else{c.panel},c.line,5);
+                let mut text=vec![0u16;GetWindowTextLengthW(d.hwnd_item).max(0) as usize+1];
+                let n=GetWindowTextW(d.hwnd_item,text.as_mut_ptr(),text.len() as i32).max(0) as usize;
+                let text=String::from_utf16_lossy(&text[..n]);
+                g.text_center((d.rect.left+d.rect.right)/2,d.rect.top+(d.rect.h()-12).max(0)/2,&text,if disabled{c.dim}else{c.text});
+            }
+            if d.item_state&0x10!=0{
+                let r=Rect::new(d.rect.left+3,d.rect.top+2,d.rect.right-2,d.rect.bottom-2);
+                DrawFocusRect(d.hdc,&r);
+            }
+        }
+        RestoreDC(d.hdc,saved);
+    }
+    fn button_fill(rect:Rect,disabled:bool,active:bool)->u32{
+        let c=colors();
+        if disabled{return c.panel;}
+        if HOVER.with(Cell::get).is_some_and(|(x,y)|rect.contains(x,y)){c.hover}
+        else if active{c.selection}else{c.panel}
     }
 
     // ----------------------------------------------------------------- app
@@ -1009,12 +1207,12 @@ mod app {
         AppendMenuW(help, MF_STRING, CMD_ABOUT, wide("О программе").as_ptr());
         AppendMenuW(bar, MF_POPUP, help as usize, wide("Справка").as_ptr());
 
+        append_appearance_menu(bar);
         let old = GetMenu(hwnd);
-        SetMenu(hwnd, bar);
-        DrawMenuBar(hwnd);
-        if !old.is_null() {
-            DestroyMenu(old);
-        }
+        if SetMenu(hwnd, bar) != 0 {
+            DrawMenuBar(hwnd);
+            if !old.is_null() { DestroyMenu(old); }
+        } else { DestroyMenu(bar); }
     }
 
     // ----------------------------------------------------------- drawing
@@ -1157,10 +1355,10 @@ mod app {
             let is_sel = selected == Some(i);
             match prim {
                 Prim::Wire { x1, y1, x2, y2 } => {
-                    g.line(px(*x1), py(*y1), px(*x2), py(*y2), 1, COL_WIRE);
+                    g.line(px(*x1), py(*y1), px(*x2), py(*y2), 1, colors().wire);
                 }
                 Prim::Rail { x, y1, y2 } => {
-                    g.line(px(*x), py(*y1), px(*x), py(*y2), 2, COL_WIRE);
+                    g.line(px(*x), py(*y1), px(*x), py(*y2), 2, colors().wire);
                 }
                 Prim::Contact {
                     x,
@@ -1174,22 +1372,22 @@ mod app {
                     let l = cx + (36.0 * s) as i32;
                     let r = cx + (60.0 * s) as i32;
                     let bar = (9.0 * s) as i32;
-                    g.line(cx, cy, l, cy, 1, COL_WIRE);
-                    g.line(l, cy - bar, l, cy + bar, 2, COL_WIRE);
-                    g.line(r, cy - bar, r, cy + bar, 2, COL_WIRE);
-                    g.line(r, cy, cx + (CONTACT_W * s) as i32, cy, 1, COL_WIRE);
+                    g.line(cx, cy, l, cy, 1, colors().wire);
+                    g.line(l, cy - bar, l, cy + bar, 2, colors().wire);
+                    g.line(r, cy - bar, r, cy + bar, 2, colors().wire);
+                    g.line(r, cy, cx + (CONTACT_W * s) as i32, cy, 1, colors().wire);
                     if *negated {
-                        g.line(l, cy + bar, r, cy - bar, 2, COL_NC);
+                        g.line(l, cy + bar, r, cy - bar, 2, colors().nc);
                     }
-                    let color = if *negated { COL_NC } else { COL_TEXT };
+                    let color = if *negated { colors().nc } else { colors().text };
                     g.text_center((l + r) / 2, cy - (20.0 * s) as i32, label, color);
                     if let Some(name) = names.short(label) {
-                        g.text_center((l + r) / 2, cy - (34.0 * s) as i32, name, COL_DIM);
+                        g.text_center((l + r) / 2, cy - (34.0 * s) as i32, name, colors().dim);
                     }
                     if is_sel {
                         g.frame(
                             Rect::new(cx, cy - (24.0 * s) as i32, cx + (CONTACT_W * s) as i32, cy + (14.0 * s) as i32),
-                            COL_ACCENT,
+                            colors().accent,
                         );
                     }
                     hitboxes.push(Rect::new(cx, cy - (24.0 * s) as i32, cx + (CONTACT_W * s) as i32, cy + (14.0 * s) as i32));
@@ -1207,23 +1405,23 @@ mod app {
                     let l = cx + (30.0 * s) as i32;
                     let r = cx + (52.0 * s) as i32;
                     let hh = (11.0 * s) as i32;
-                    g.line(cx, cy, l, cy, 1, COL_WIRE);
-                    g.line(l, cy - hh, l - (8.0 * s) as i32, cy, 1, COL_WIRE);
-                    g.line(l - (8.0 * s) as i32, cy, l, cy + hh, 1, COL_WIRE);
-                    g.line(r, cy - hh, r + (8.0 * s) as i32, cy, 1, COL_WIRE);
-                    g.line(r + (8.0 * s) as i32, cy, r, cy + hh, 1, COL_WIRE);
-                    g.line(r, cy, cx + (COIL_W * s) as i32, cy, 1, COL_WIRE);
-                    let color = if *negated { COL_NC } else { COL_ACCENT };
+                    g.line(cx, cy, l, cy, 1, colors().wire);
+                    g.line(l, cy - hh, l - (8.0 * s) as i32, cy, 1, colors().wire);
+                    g.line(l - (8.0 * s) as i32, cy, l, cy + hh, 1, colors().wire);
+                    g.line(r, cy - hh, r + (8.0 * s) as i32, cy, 1, colors().wire);
+                    g.line(r + (8.0 * s) as i32, cy, r, cy + hh, 1, colors().wire);
+                    g.line(r, cy, cx + (COIL_W * s) as i32, cy, 1, colors().wire);
+                    let color = if *negated { colors().nc } else { colors().accent };
                     g.text_center((l + r) / 2, cy - (20.0 * s) as i32, label, color);
                     if let Some(name) = names.short(label) {
-                        g.text_center((l + r) / 2, cy - (34.0 * s) as i32, name, COL_DIM);
+                        g.text_center((l + r) / 2, cy - (34.0 * s) as i32, name, colors().dim);
                     }
                     if let Some(m) = marker {
-                        g.text_center((l + r) / 2, cy + (14.0 * s) as i32, m, COL_ACCENT);
+                        g.text_center((l + r) / 2, cy + (14.0 * s) as i32, m, colors().accent);
                     }
                     let rect = Rect::new(cx, cy - (24.0 * s) as i32, cx + (COIL_W * s) as i32, cy + (16.0 * s) as i32);
                     if is_sel {
-                        g.frame(rect, COL_ACCENT);
+                        g.frame(rect, colors().accent);
                     }
                     hitboxes.push(rect);
                 }
@@ -1242,16 +1440,16 @@ mod app {
                     let right = left + (*w * s) as i32;
                     let bottom = top + (44.0 * s) as i32;
                     let rect = Rect::new(left, top, right, bottom);
-                    g.round_rect(rect, 0x00FF_FFFF, COL_BOX, 4);
+                    g.round_rect(rect, colors().panel, colors().block, 4);
                     if !title.is_empty() {
-                        g.text_center((left + right) / 2, top + (4.0 * s) as i32, title, COL_TEXT);
+                        g.text_center((left + right) / 2, top + (4.0 * s) as i32, title, colors().text);
                     }
-                    g.text_center((left + right) / 2, top + (16.0 * s) as i32, detail, COL_BOX);
+                    g.text_center((left + right) / 2, top + (16.0 * s) as i32, detail, colors().block);
                     if !extra.is_empty() {
-                        g.text_center((left + right) / 2, top + (28.0 * s) as i32, extra, COL_TEXT);
+                        g.text_center((left + right) / 2, top + (28.0 * s) as i32, extra, colors().text);
                     }
                     if is_sel {
-                        g.frame(Rect::new(left - 2, top - 2, right + 2, bottom + 2), COL_ACCENT);
+                        g.frame(Rect::new(left - 2, top - 2, right + 2, bottom + 2), colors().accent);
                     }
                     hitboxes.push(rect);
                 }
@@ -1259,7 +1457,7 @@ mod app {
         }
         // подсветка выбранной строки
         if selected.is_some() {
-            g.frame(area, COL_ACCENT);
+            g.frame(area, colors().accent);
         }
         hitboxes
     }
@@ -1367,19 +1565,19 @@ mod app {
                 CMD_ZOOM_IN => ("+", zoom >= ZOOM_MAX),
                 _ => (label.as_str(), false),
             };
-            g.round_rect(rect, COL_PANEL, COL_LINE, 5);
+            g.round_rect(rect, button_fill(rect,disabled,false), colors().line, 5);
             g.text_center((rect.left + rect.right) / 2, rect.top + 6,
-                text, if disabled { COL_DIM } else { COL_ACCENT });
+                text, if disabled { colors().dim } else { colors().accent });
         }
     }
 
     // Векторная пиктограмма раскрытой книги, без сторонних шрифтов/библиотек.
     unsafe fn draw_library_button(g: &Gfx, client: Rect) {
         let Some(r) = library_button(client) else { return };
-        g.round_rect(r, COL_PANEL, COL_LINE, 5);
+        g.round_rect(r, button_fill(r,false,false), colors().line, 5);
         let cx = (r.left + r.right) / 2;
         let cy = (r.top + r.bottom) / 2;
-        let c = COL_ACCENT;
+        let c = colors().accent;
         g.line(cx - 10, cy - 8, cx - 10, cy + 6, 1, c);
         g.line(cx - 10, cy - 8, cx, cy - 5, 1, c);
         g.line(cx - 10, cy + 6, cx, cy + 9, 1, c);
@@ -1394,8 +1592,8 @@ mod app {
     }
 
     unsafe fn draw_note_icon(g:&Gfx,r:Rect,has:bool,pending:bool,disabled:bool) {
-        g.round_rect(r,if has {COL_HILITE} else {COL_PANEL},COL_LINE,4);
-        let c=if disabled {COL_DIM} else {COL_ACCENT};
+        g.round_rect(r,button_fill(r,disabled,has),colors().line,4);
+        let c=if disabled {colors().dim} else {colors().accent};
         let x=r.left+6;let y=r.top+6;
         g.frame(Rect::new(x,y,r.right-6,r.bottom-8),c);
         g.line(x+3,r.bottom-8,x+3,r.bottom-4,1,c);
@@ -1410,12 +1608,12 @@ mod app {
 
         let g = Gfx::new(hdc, 1.0);
 
-        g.fill(client, COL_BG);
+        g.fill(client, colors().bg);
 
         let toolbar = Rect::new(0, 0, client.w(), TOOLBAR_H);
-        g.fill(toolbar, COL_PANEL);
-        g.line(0, TOOLBAR_H - 1, client.w(), TOOLBAR_H - 1, 1, COL_LINE);
-        g.text(10, 14, "Поиск:", COL_DIM, true);
+        g.fill(toolbar, colors().header);
+        g.line(0, TOOLBAR_H - 1, client.w(), TOOLBAR_H - 1, 1, colors().line);
+        g.text(10, 14, "Поиск:", colors().dim, true);
         draw_library_button(&g, client);
 
         let bottom_top = client.bottom - app.bottom_h;
@@ -1423,8 +1621,9 @@ mod app {
         let info_area = Rect::new(client.right - app.right_w, TOOLBAR_H, client.right, client.bottom);
         let mnemonic_area = Rect::new(0, bottom_top, client.right - app.right_w, client.bottom);
 
-        g.fill(ladder_area, 0x00FA_FBFC);
-        g.frame(ladder_area, COL_LINE);
+        g.fill(ladder_area, colors().canvas);
+        g.fill(Rect::new(ladder_area.left,ladder_area.top,ladder_area.right,(ladder_area.top+LADDER_HEADER_H).min(ladder_area.bottom)),colors().header);
+        g.frame(ladder_area, colors().line);
 
         // Шапка не масштабируется; чертёж ограничен своим viewport.
         if ladder_area.w() >= 320 && ladder_area.h() >= LADDER_HEADER_H {
@@ -1436,7 +1635,7 @@ mod app {
                         if saved != 0 {
                             IntersectClipRect(hdc, ladder_area.left + 6, ladder_area.top,
                                 ladder_area.right - 192, ladder_area.top + LADDER_HEADER_H);
-                            g.text(ladder_area.left + 14, ladder_area.top + 10, &text, COL_DIM, true);
+                            g.text(ladder_area.left + 14, ladder_area.top + 10, &text, colors().dim, true);
                             RestoreDC(hdc, saved);
                         }
                     }
@@ -1456,7 +1655,7 @@ mod app {
                     draw_rung(&g, rung, inner, app.zoom, app.sel_prim, &app.names,
                         app.pan_x, app.pan_y);
                 } else {
-                    g.text(inner.left + 14, inner.top + 14, "Откройте файл CIO (меню Файл)", COL_DIM, false);
+                    g.text(inner.left + 14, inner.top + 14, "Откройте файл CIO (меню Файл)", colors().dim, false);
                 }
                 RestoreDC(hdc, saved);
             }
@@ -1464,14 +1663,14 @@ mod app {
 
         if let (Some(addr),Some(button))=(selected_address(app),signal_button(info_area)) {
             let body=Rect::new(info_area.left,info_area.top+36,info_area.right,info_area.bottom);
-            g.fill(info_area,COL_PANEL);
+            g.fill(info_area,colors().panel);
             let saved=SaveDC(hdc);
             if saved!=0 {
                 IntersectClipRect(hdc,body.left,body.top,body.right,body.bottom);
                 draw_info_new(&g,app,body);
                 RestoreDC(hdc,saved);
             }
-            g.text(info_area.left+12,info_area.top+10,"Комментарий к сигналу",COL_DIM,true);
+            g.text(info_area.left+12,info_area.top+10,"Комментарий к сигналу",colors().dim,true);
             draw_note_icon(&g,button,app.notes.signal(&addr).is_some(),false,app.notes_read_error);
         } else { draw_info_new(&g,app,info_area); }
         draw_bottom(&g, app, mnemonic_area);
@@ -1665,7 +1864,7 @@ mod app {
                         | WS_VSCROLL
                         | LBS_NOTIFY
                         | LBS_NOINTEGRALHEIGHT
-                        | LBS_DISABLENOSCROLL,
+                        | LBS_DISABLENOSCROLL | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
                     0,
                     TOOLBAR_H,
                     app.left_w,
@@ -1685,6 +1884,8 @@ mod app {
     }
 
     unsafe extern "system" fn window_proc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+        if msg==WM_NCDESTROY{MAIN_WINDOW.with(|w|{if w.get()==hwnd{w.set(null_mut());}});HOVER.with(|h|h.set(None));}
+        if let Some(result)=appearance_message(hwnd,msg,wparam,lparam){return result;}
         dispatch(hwnd, msg, wparam, lparam, main_message)
     }
 
@@ -1693,7 +1894,9 @@ mod app {
             WM_CREATE => {
                 app.hwnd = hwnd;
                 if !create_children(hwnd, app) { return -1; }
+                MAIN_WINDOW.with(|w|w.set(hwnd));
                 rebuild_menu(hwnd);
+                refresh_appearance(hwnd);
                 0
             }
             WM_SIZE => {
@@ -1769,7 +1972,31 @@ mod app {
                 }
                 0
             }
+            WM_MOUSELEAVE => {
+                HOVER.with(|h|h.set(None));
+                InvalidateRect(hwnd,null(),0);
+                0
+            }
             WM_MOUSEMOVE => {
+                let x=(lparam&0xffff) as i16 as i32;
+                let y=((lparam>>16)&0xffff) as i16 as i32;
+                let previous=HOVER.with(|h|h.replace(Some((x,y))));
+                if previous.is_none(){
+                    let mut track=TrackMouse{size:std::mem::size_of::<TrackMouse>() as u32,flags:2,hwnd,hover_time:0};
+                    TrackMouseEvent(&mut track);
+                }
+                if previous!=Some((x,y))&&!app.panning&&app.drag.is_none(){
+                    let mut client=Rect::default();GetClientRect(hwnd,&mut client);
+                    let ladder=Rect::new(app.left_w,TOOLBAR_H,client.right-app.right_w,client.bottom-app.bottom_h);
+                    let info=Rect::new(client.right-app.right_w,TOOLBAR_H,client.right,client.bottom);
+                    let mut buttons=Vec::new();
+                    buttons.extend(library_button(client));buttons.extend(network_button(ladder));buttons.extend(signal_button(info));
+                    if let Some(zoom)=zoom_buttons(ladder){buttons.extend(zoom.into_iter().map(|(r,_)|r));}
+                    for r in buttons{
+                        let before=previous.is_some_and(|(px,py)|r.contains(px,py));
+                        if before!=r.contains(x,y){InvalidateRect(hwnd,&r,0);}
+                    }
+                }
                 if app.panning {
                     let x = (lparam & 0xffff) as i16 as i32;
                     let y = ((lparam >> 16) & 0xffff) as i16 as i32;
@@ -1875,6 +2102,7 @@ mod app {
                     }
                     return 0;
                 }
+                if appearance_command(hwnd,id){return 0;}
                 match id {
                     CMD_OPEN => {
                         if let Some(path) = pick_file(hwnd) {
@@ -2435,20 +2663,19 @@ mod app {
     }
 
     unsafe fn draw_bottom(g: &Gfx, app: &App, area: Rect) {
-        g.fill(area, COL_PANEL);
-        g.frame(area, COL_LINE);
+        g.fill(area, colors().panel);
+        g.frame(area, colors().line);
         for (r, tab) in tab_rects(area) {
             let active = app.tab == tab;
-            if active {
-                g.fill(r, COL_HILITE);
-            }
+            g.fill(r,if active{colors().panel}else{colors().header});
+            if active {g.fill(Rect::new(r.left,r.bottom-3,r.right,r.bottom),colors().accent);}
             let name = match tab {
                 Tab::Mnemonics => "Мнемоники",
                 Tab::Signals => "Сигналы",
                 Tab::Search => "Поиск",
                 Tab::Messages => "Alarm / Message",
             };
-            g.text(r.left + 8, r.top + 5, name, if active { COL_ACCENT } else { COL_DIM }, active);
+            g.text(r.left + 8, r.top + 5, name, if active { colors().accent } else { colors().dim }, active);
         }
         let content = Rect::new(area.left + 8, area.top + 32, area.right - 8, area.bottom - 4);
         match app.tab {
@@ -2462,7 +2689,7 @@ mod app {
     unsafe fn draw_signals(g: &Gfx, app: &App, area: Rect) {
         let rows = signal_rows(app);
         let head = "Адрес          Тип        Имя            Комментарий                       Чт  Зап  Строки";
-        g.text(area.left, area.top, head, COL_DIM, true);
+        g.text(area.left, area.top, head, colors().dim, true);
         let mut y = area.top + 20;
         let max_rows = ((area.bottom - y) / 18).max(1) as usize;
         let start = (app.sig_scroll.max(0) as usize).min(rows.len());
@@ -2470,14 +2697,14 @@ mod app {
             if y + 16 > area.bottom {
                 break;
             }
-            g.text(area.left, y, &format!("{:<14}", r.addr), COL_TEXT, false);
-            g.text(area.left + 118, y, &format!("{:<8}", r.kind), COL_DIM, false);
-            g.text(area.left + 186, y, &format!("{:<14}", r.name), COL_ACCENT, false);
+            g.text(area.left, y, &format!("{:<14}", r.addr), colors().text, false);
+            g.text(area.left + 118, y, &format!("{:<8}", r.kind), colors().dim, false);
+            g.text(area.left + 186, y, &format!("{:<14}", r.name), colors().accent, false);
             let comment: String = r.comment.chars().take(30).collect();
-            g.text(area.left + 300, y, &comment, COL_DIM, false);
-            g.text(area.left + 540, y, &format!("{:>3}", r.reads), COL_TEXT, false);
-            g.text(area.left + 576, y, &format!("{:>3}", r.writes), COL_TEXT, false);
-            g.text(area.left + 616, y, &r.rows, COL_DIM, false);
+            g.text(area.left + 300, y, &comment, colors().dim, false);
+            g.text(area.left + 540, y, &format!("{:>3}", r.reads), colors().text, false);
+            g.text(area.left + 576, y, &format!("{:>3}", r.writes), colors().text, false);
+            g.text(area.left + 616, y, &r.rows, colors().dim, false);
             y += 18;
         }
         let info = format!(
@@ -2496,12 +2723,12 @@ mod app {
                 KindFilter::Word => "слова",
             }
         );
-        g.text(area.right - g.text_w(&info) - 4, area.bottom - 16, &info, COL_DIM, false);
+        g.text(area.right - g.text_w(&info) - 4, area.bottom - 16, &info, colors().dim, false);
     }
 
     unsafe fn draw_messages(g: &Gfx, app: &App, area: Rect) {
         let Some(program) = &app.program else {
-            g.text(area.left, area.top, "Файл не открыт", COL_DIM, false);
+            g.text(area.left, area.top, "Файл не открыт", colors().dim, false);
             return;
         };
         let mut y = area.top;
@@ -2521,13 +2748,13 @@ mod app {
             if y + 16 > area.bottom {
                 break;
             }
-            g.text(area.left, y, &format!("{}:", sec.title), COL_ACCENT, true);
+            g.text(area.left, y, &format!("{}:", sec.title), colors().accent, true);
             y += 17;
             for line in &sec.messages {
                 if y + 16 > area.bottom {
                     break;
                 }
-                g.text(area.left + 16, y, line, COL_TEXT, false);
+                g.text(area.left + 16, y, line, colors().text, false);
                 y += 16;
             }
             y += 4;
@@ -2537,7 +2764,7 @@ mod app {
                 area.left,
                 area.top,
                 "Секции ALARM/MESSAGE пусты (или отсутствуют в этом файле).",
-                COL_DIM,
+                colors().dim,
                 false,
             );
         }
@@ -2545,8 +2772,8 @@ mod app {
 
     unsafe fn draw_hits(g: &Gfx, app: &App, area: Rect) {
         let label=format!("{} совпадений · addr: / read: / write: / op: / text:",app.hits.len());
-        g.text(area.left,area.top,&label,COL_DIM,true);
-        if app.hits.is_empty() {g.text(area.left,area.top+20,"Введите запрос и нажмите Enter.",COL_DIM,false);return;}
+        g.text(area.left,area.top,&label,colors().dim,true);
+        if app.hits.is_empty() {g.text(area.left,area.top+20,"Введите запрос и нажмите Enter.",colors().dim,false);return;}
         let mut y=area.top+20;
         let skip=app.hits_scroll.max(0) as usize;
         for (i,hit) in app.hits.iter().enumerate().skip(skip) {
@@ -2554,8 +2781,8 @@ mod app {
             let active=app.hit_pos==Some(i);
             let section=app.program.as_ref().and_then(|p|p.sections.get(hit.section)).map(|s|s.title.as_str()).unwrap_or("?");
             let text=format!("{} / {}   стр. {}   {}   {}",section,hit.rung_index,hit.line,hit.kind.ru(),hit.what);
-            if active{g.fill(Rect::new(area.left,y,area.right,y+17),COL_HILITE);}
-            g.text(area.left,y,&text,if active{COL_ACCENT}else{COL_TEXT},active);
+            if active{g.fill(Rect::new(area.left,y,area.right,y+17),colors().selection);}
+            g.text(area.left,y,&text,if active{colors().accent}else{colors().text},active);
             y+=18;
         }
     }
@@ -2607,7 +2834,7 @@ mod app {
 
     unsafe fn draw_rung_mnemonics(g: &Gfx, app: &App, area: Rect) {
         let Some(rung) = app.rung() else {
-            g.text(area.left, area.top, "Файл не открыт", COL_DIM, false);
+            g.text(area.left, area.top, "Файл не открыт", colors().dim, false);
             return;
         };
         // мнемоника, относящаяся к выбранному на схеме элементу
@@ -2620,13 +2847,13 @@ mod app {
             }
             let on = active == Some(instr.line);
             if on {
-                g.fill(Rect::new(area.left - 4, y - 2, area.right, y + 15), COL_HILITE);
+                g.fill(Rect::new(area.left - 4, y - 2, area.right, y + 15), colors().selection);
             }
             g.text(
                 area.left,
                 y,
                 &format!("{:>5}  {}", instr.line, instr.raw),
-                if on { COL_ACCENT } else { COL_TEXT },
+                if on { colors().accent } else { colors().text },
                 on,
             );
             y += 17;
@@ -2634,8 +2861,8 @@ mod app {
     }
 
     unsafe fn draw_info_new(g: &Gfx, app: &App, area: Rect) {
-        g.fill(area, COL_PANEL);
-        g.frame(area, COL_LINE);
+        g.fill(area, colors().panel);
+        g.frame(area, colors().line);
         let area = Rect::new(
             area.left,
             area.top - app.info_scroll,
@@ -2647,7 +2874,7 @@ mod app {
         let mut y = area.top + 10;
 
         let Some(program) = &app.program else {
-            g.text(x, y, "Файл не открыт", COL_TEXT, true);
+            g.text(x, y, "Файл не открыт", colors().text, true);
             return;
         };
         let Some((sec, idx)) = app.current() else { return };
@@ -2665,52 +2892,52 @@ mod app {
 
         match prim {
             Some(Prim::Contact { label, negated, .. }) => {
-                g.text(x, y, "КОНТАКТ / CONTACT", COL_DIM, true);
+                g.text(x, y, "КОНТАКТ / CONTACT", colors().dim, true);
                 y += 20;
-                g.text(x, y, &format!("{} {}", if negated { "НЗ / NC" } else { "НО / NO" }, label), COL_TEXT, true);
+                g.text(x, y, &format!("{} {}", if negated { "НЗ / NC" } else { "НО / NO" }, label), colors().text, true);
                 y += 24;
-                y = draw_paragraph(g, x, y, w, &wrap(&contact_info(app, &label, negated), 44), COL_TEXT);
+                y = draw_paragraph(g, x, y, w, &wrap(&contact_info(app, &label, negated), 44), colors().text);
                 if let Some(note) = app.notes.signal(label.trim_start_matches('#')) {
                     y += 2;
-                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Комментарий: {}", note), 44), COL_ACCENT);
+                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Комментарий: {}", note), 44), colors().accent);
                 } else if let Some(long) = app.names.long(label.trim_start_matches('#')) {
                     y += 2;
-                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Имя: {}", long), 44), COL_DIM);
+                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Имя: {}", long), 44), colors().dim);
                 }
                 y += 8;
                 draw_xref(g, app, &label, x, y, w);
             }
             Some(Prim::Coil { label, negated, .. }) => {
-                g.text(x, y, "КАТУШКА / COIL", COL_DIM, true);
+                g.text(x, y, "КАТУШКА / COIL", colors().dim, true);
                 y += 20;
-                g.text(x, y, &format!("{} {}", if negated { "OUT-NOT" } else { "OUT" }, label), COL_TEXT, true);
+                g.text(x, y, &format!("{} {}", if negated { "OUT-NOT" } else { "OUT" }, label), colors().text, true);
                 y += 24;
-                y = draw_paragraph(g, x, y, w, &wrap(&coil_info(app, &label), 44), COL_TEXT);
+                y = draw_paragraph(g, x, y, w, &wrap(&coil_info(app, &label), 44), colors().text);
                 if let Some(note) = app.notes.signal(label.trim_start_matches('#')) {
                     y += 2;
-                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Комментарий: {}", note), 44), COL_ACCENT);
+                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Комментарий: {}", note), 44), colors().accent);
                 } else if let Some(long) = app.names.long(label.trim_start_matches('#')) {
                     y += 2;
-                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Имя: {}", long), 44), COL_DIM);
+                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Имя: {}", long), 44), colors().dim);
                 }
                 y += 8;
                 draw_xref(g, app, &label, x, y, w);
             }
             Some(Prim::Box { op, title, detail, extra, .. }) => {
-                g.text(x, y, "БЛОК / BLOCK", COL_DIM, true);
+                g.text(x, y, "БЛОК / BLOCK", colors().dim, true);
                 y += 20;
                 let head = format!("{}  {}  {}", title, detail, extra);
-                g.text(x, y, head.trim(), COL_TEXT, true);
+                g.text(x, y, head.trim(), colors().text, true);
                 y += 22;
                 match instr::info(&op) {
                     Some(info) => {
                         let head = format!("{} · {}", info.category.ru(), info.format);
-                        y = draw_paragraph(g, x, y, w, &wrap(&head, 44), COL_DIM);
+                        y = draw_paragraph(g, x, y, w, &wrap(&head, 44), colors().dim);
                         y += 4;
-                        y = draw_paragraph(g, x, y, w, &wrap(info.title_l(app.lang), 44), COL_TEXT);
-                        y = draw_paragraph(g, x, y, w, &wrap(info.func_l(app.lang), 44), COL_TEXT);
+                        y = draw_paragraph(g, x, y, w, &wrap(info.title_l(app.lang), 44), colors().text);
+                        y = draw_paragraph(g, x, y, w, &wrap(info.func_l(app.lang), 44), colors().text);
                         y += 8;
-                        g.text(x, y, "Параметры / Parameters:", COL_DIM, true);
+                        g.text(x, y, "Параметры / Parameters:", colors().dim, true);
                         y += 18;
                         for p in info.params {
                             let role = match p.role {
@@ -2724,11 +2951,11 @@ mod app {
                                 y,
                                 w,
                                 &wrap(&format!("• {} — {} ({})", p.name, role, p.types), 44),
-                                COL_TEXT,
+                                colors().text,
                             );
                         }
                         y += 4;
-                        y = draw_paragraph(g, x, y, w, &wrap(info.source, 44), COL_DIM);
+                        y = draw_paragraph(g, x, y, w, &wrap(info.source, 44), colors().dim);
                     }
                     None => {
                         y = draw_paragraph(
@@ -2737,7 +2964,7 @@ mod app {
                             y,
                             w,
                             &wrap("Описание инструкции отсутствует в базе / not in the reference database", 44),
-                            COL_TEXT,
+                            colors().text,
                         );
                     }
                 }
@@ -2759,7 +2986,7 @@ mod app {
                                     .map(|i| i.name)
                                     .unwrap_or("параметр");
                                 y += 6;
-                                g.text(x, y, "ВЫБРАННЫЙ ПАРАМЕТР", COL_DIM, true);
+                                g.text(x, y, "ВЫБРАННЫЙ ПАРАМЕТР", colors().dim, true);
                                 y += 18;
                                 y = draw_paragraph(
                                     g,
@@ -2767,10 +2994,10 @@ mod app {
                                     y,
                                     w,
                                     &wrap(&format!("{} = {} ({})", name, value, role), 44),
-                                    COL_ACCENT,
+                                    colors().accent,
                                 );
                                 if let Some(note)=app.notes.signal(value){
-                                    y=draw_paragraph(g,x,y+4,w,&wrap(&format!("Комментарий: {}",note),44),COL_ACCENT);
+                                    y=draw_paragraph(g,x,y+4,w,&wrap(&format!("Комментарий: {}",note),44),colors().accent);
                                 }
                                 if cioprg_ladder::signals::classify(value)!=cioprg_ladder::signals::Kind::Constant {
                                     y += 4; draw_xref(g,app,value,x,y,w);
@@ -2781,10 +3008,10 @@ mod app {
                 }
             }
             _ => {
-                g.text(x, y, "СТРОКА / LINE", COL_DIM, true);
+                g.text(x, y, "СТРОКА / LINE", colors().dim, true);
                 y += 20;
                 let title = format!("{} · строка {}", program.sections[sec].title, idx);
-                g.text(x, y, &title, COL_TEXT, true);
+                g.text(x, y, &title, colors().text, true);
                 y += 22;
                 let text = format!(
                     "Строка .LST: {}\nИнструкций: {}\nВыход: {}",
@@ -2792,12 +3019,12 @@ mod app {
                     rung.instrs.len(),
                     rung.out.op()
                 );
-                y = draw_paragraph(g, x, y, w, &wrap(&text, 44), COL_TEXT);
+                y = draw_paragraph(g, x, y, w, &wrap(&text, 44), colors().text);
                 if let Some(note) = bound_note(app, sec, idx) {
                     y += 4;
-                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Комментарий: {}", note), 44), COL_ACCENT);
+                    y = draw_paragraph(g, x, y, w, &wrap(&format!("Комментарий: {}", note), 44), colors().accent);
                 } else if app.notes.network(sec,idx).is_some(){
-                    y=draw_paragraph(g,x,y,w,&wrap("Комментарий требует подтверждения привязки [?]",44),COL_DIM);
+                    y=draw_paragraph(g,x,y,w,&wrap("Комментарий требует подтверждения привязки [?]",44),colors().dim);
                 }
                 y += 6;
                 if let Some(addr) = match &rung.out {
@@ -2811,7 +3038,7 @@ mod app {
 
         if !app.hits.is_empty() {
             let s = format!("Поиск: {} совпадений", app.hits.len());
-            g.text(x, area.bottom - 54, &s, COL_ACCENT, true);
+            g.text(x, area.bottom - 54, &s, colors().accent, true);
         }
     }
 
@@ -2834,14 +3061,14 @@ mod app {
             .map(|u| format!("сеть {}, стр. {} ({})", u.rung, u.line, u.op))
             .collect();
 
-        g.text(x, y, "CROSS REFERENCE", COL_DIM, true);
+        g.text(x, y, "CROSS REFERENCE", colors().dim, true);
         y += 18;
         let f = if formulas.is_empty() {
             "формируется: —".to_string()
         } else {
             format!("формируется: {}", formulas.join(", "))
         };
-        y = draw_paragraph(g, x, y, w, &wrap(&f, 44), COL_TEXT);
+        y = draw_paragraph(g, x, y, w, &wrap(&f, 44), colors().text);
         let u = if usages.is_empty() {
             "используется: —".to_string()
         } else {
@@ -2852,8 +3079,8 @@ mod app {
             }
             format!("используется: {}", list.join(", "))
         };
-        y = draw_paragraph(g, x, y, w, &wrap(&u, 44), COL_TEXT);
-        g.text(x, y + 4, &format!("всего: чтений {}, записей {}", sig.reads(), sig.writes()), COL_DIM, false);
+        y = draw_paragraph(g, x, y, w, &wrap(&u, 44), colors().text);
+        g.text(x, y + 4, &format!("всего: чтений {}, записей {}", sig.reads(), sig.writes()), colors().dim, false);
     }
 
 
@@ -2868,6 +3095,7 @@ mod app {
     thread_local! { static DLG_REGISTERED: Cell<bool> = const { Cell::new(false) }; }
 
     unsafe extern "system" fn dlg_proc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+        if let Some(result)=appearance_message(hwnd,msg,wparam,lparam){return result;}
         dispatch(hwnd, msg, wparam, lparam, dialog_message)
     }
 
@@ -2890,7 +3118,7 @@ mod app {
                     0,
                     wide("BUTTON").as_ptr(),
                     wide("Сохранить").as_ptr(),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
                     322,204,100,28,
                     hwnd,
                     ID_DLG_OK as usize as *mut c_void,
@@ -2901,7 +3129,7 @@ mod app {
                     0,
                     wide("BUTTON").as_ptr(),
                     wide("Отмена").as_ptr(),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
                     430,204,96,28,
                     hwnd,
                     ID_DLG_CANCEL as usize as *mut c_void,
@@ -2909,8 +3137,9 @@ mod app {
                     null_mut(),
                 );
                 let clear=CreateWindowExW(0,wide("BUTTON").as_ptr(),wide("Очистить").as_ptr(),
-                    WS_CHILD|WS_VISIBLE|WS_TABSTOP,12,204,96,28,hwnd,ID_DLG_CLEAR as usize as *mut c_void,instance,null_mut());
+                    WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,12,204,96,28,hwnd,ID_DLG_CLEAR as usize as *mut c_void,instance,null_mut());
                 if edit.is_null() || _ok.is_null() || _cancel.is_null() || clear.is_null() { return -1; }
+                for control in [_ok,_cancel,clear]{SendMessageW(control,0x0030,GetStockObject(17) as usize,1);}
                 state.edit = edit;
                 let mut buffer=wide(&state.text.replace("\r\n","\n").replace('\n',"\r\n"));
                 SetWindowTextW(edit, buffer.as_mut_ptr());
@@ -2956,7 +3185,7 @@ mod app {
                 instance,
                 icon: null_mut(),
                 cursor: LoadCursorW(null_mut(), 32512usize as *const u16),
-                background: 6usize as *mut c_void,
+                background: null_mut(),
                 menu_name: null(),
                 class_name: class.as_ptr(),
                 icon_small: null_mut(),
@@ -2990,6 +3219,7 @@ mod app {
             message(owner, "Не удалось открыть окно комментария", true);
             return None;
         }
+        refresh_appearance(dlg);
         EnableWindow(owner, 0);
         let mut msg: Msg = std::mem::zeroed();
         while IsWindow(dlg) != 0 {
@@ -3073,41 +3303,41 @@ mod app {
             instr::Category::Contact => {
                 let l = area.left + area.w() / 2 - 46;
                 let r = l + 24;
-                g.line(left, cy, l, cy, 1, COL_WIRE);
-                g.line(l, cy - 12, l, cy + 12, 2, COL_WIRE);
-                g.line(r, cy - 12, r, cy + 12, 2, COL_WIRE);
-                g.line(r, cy, right, cy, 1, COL_WIRE);
+                g.line(left, cy, l, cy, 1, colors().wire);
+                g.line(l, cy - 12, l, cy + 12, 2, colors().wire);
+                g.line(r, cy - 12, r, cy + 12, 2, colors().wire);
+                g.line(r, cy, right, cy, 1, colors().wire);
                 if info.op.ends_with("-NOT") {
-                    g.line(l, cy + 12, r, cy - 12, 2, COL_NC);
+                    g.line(l, cy + 12, r, cy - 12, 2, colors().nc);
                 }
-                g.text_center((l + r) / 2, cy - 30, info.op, COL_DIM);
+                g.text_center((l + r) / 2, cy - 30, info.op, colors().dim);
             }
             instr::Category::Coil => {
                 let l = area.left + area.w() / 2 - 30;
                 let r = l + 22;
-                g.line(left, cy, l, cy, 1, COL_WIRE);
-                g.line(l, cy - 13, l - 9, cy, 2, COL_BOX);
-                g.line(l - 9, cy, l, cy + 13, 2, COL_BOX);
-                g.line(r, cy - 13, r + 9, cy, 2, COL_BOX);
-                g.line(r + 9, cy, r, cy + 13, 2, COL_BOX);
-                g.line(r, cy, right, cy, 1, COL_WIRE);
-                g.text_center((l + r) / 2, cy - 30, info.op, COL_DIM);
+                g.line(left, cy, l, cy, 1, colors().wire);
+                g.line(l, cy - 13, l - 9, cy, 2, colors().block);
+                g.line(l - 9, cy, l, cy + 13, 2, colors().block);
+                g.line(r, cy - 13, r + 9, cy, 2, colors().block);
+                g.line(r + 9, cy, r, cy + 13, 2, colors().block);
+                g.line(r, cy, right, cy, 1, colors().wire);
+                g.text_center((l + r) / 2, cy - 30, info.op, colors().dim);
             }
             _ => {
                 // блок: вход сверху, мнемоника в середине, выход снизу
                 let w = 150;
                 let bx = Rect::new(area.left + area.w() / 2 - w / 2, cy - 34, area.left + area.w() / 2 + w / 2, cy + 34);
-                g.line(left, cy, bx.left, cy, 1, COL_WIRE);
-                g.line(bx.right, cy, right, cy, 1, COL_WIRE);
-                g.round_rect(bx, 0x00FF_FFFF, COL_BOX, 4);
+                g.line(left, cy, bx.left, cy, 1, colors().wire);
+                g.line(bx.right, cy, right, cy, 1, colors().wire);
+                g.round_rect(bx, colors().panel, colors().block, 4);
                 let first = info.params.first().map(|p| short_param(p.name)).unwrap_or("");
                 let last = info.params.last().map(|p| short_param(p.name)).unwrap_or("");
                 if !first.is_empty() {
-                    g.text_center((bx.left + bx.right) / 2, bx.top + 8, first, COL_TEXT);
+                    g.text_center((bx.left + bx.right) / 2, bx.top + 8, first, colors().text);
                 }
-                g.text_center((bx.left + bx.right) / 2, cy - 7, info.op, COL_BOX);
+                g.text_center((bx.left + bx.right) / 2, cy - 7, info.op, colors().block);
                 if !last.is_empty() && last != first {
-                    g.text_center((bx.left + bx.right) / 2, bx.bottom - 20, last, COL_TEXT);
+                    g.text_center((bx.left + bx.right) / 2, bx.bottom - 20, last, colors().text);
                 }
             }
         }
@@ -3119,12 +3349,12 @@ mod app {
         let mut client = Rect::default();
         GetClientRect(hwnd, &mut client);
         let g = Gfx::new(hdc, 1.0);
-        g.fill(client, COL_BG);
+        g.fill(client, colors().bg);
 
         let left = 396;
         let detail = Rect::new(left, 0, client.right, client.bottom);
-        g.fill(detail, COL_PANEL);
-        g.line(left, 0, left, client.bottom, 1, COL_LINE);
+        g.fill(detail, colors().panel);
+        g.line(left, 0, left, client.bottom, 1, colors().line);
 
         let x = detail.left + 14;
         let w = detail.w() - 28;
@@ -3134,26 +3364,26 @@ mod app {
         if let Some(idx) = state.items.get(state.sel) {
             draw_symbol(&g, &instr::all()[*idx], sym_area);
         }
-        g.frame(sym_area, COL_LINE);
+        g.frame(sym_area, colors().line);
         y = sym_area.bottom + 10;
 
         let Some(idx) = state.items.get(state.sel).copied() else {
-            g.text(x, y, "Ничего не найдено", COL_DIM, false);
+            g.text(x, y, "Ничего не найдено", colors().dim, false);
 
             return;
         };
         let info = &instr::all()[idx];
 
-        g.text(x, y, info.op, COL_ACCENT, true);
+        g.text(x, y, info.op, colors().accent, true);
         y += 24;
-        y = draw_paragraph(&g, x, y, w, &wrap(info.title_l(state.lang), 60), COL_TEXT);
+        y = draw_paragraph(&g, x, y, w, &wrap(info.title_l(state.lang), 60), colors().text);
         y += 4;
-        y = draw_paragraph(&g, x, y, w, &wrap(&format!("{} · {}", info.category.ru(), info.format), 60), COL_DIM);
+        y = draw_paragraph(&g, x, y, w, &wrap(&format!("{} · {}", info.category.ru(), info.format), 60), colors().dim);
         y += 10;
-        y = draw_paragraph(&g, x, y, w, &wrap(info.func_l(state.lang), 60), COL_TEXT);
+        y = draw_paragraph(&g, x, y, w, &wrap(info.func_l(state.lang), 60), colors().text);
         y += 12;
 
-        g.text(x, y, "Параметры / Parameters:", COL_DIM, true);
+        g.text(x, y, "Параметры / Parameters:", colors().dim, true);
         y += 20;
         for p in info.params {
             let role = match p.role {
@@ -3161,14 +3391,14 @@ mod app {
                 Role::Write => "запись / write",
                 Role::ReadWrite => "чтение-запись / rw",
             };
-            y = draw_paragraph(&g, x, y, w, &wrap(&format!("• {} — {} ({})", p.name, role, p.types), 60), COL_TEXT);
+            y = draw_paragraph(&g, x, y, w, &wrap(&format!("• {} — {} ({})", p.name, role, p.types), 60), colors().text);
         }
         y += 8;
         for note in info.notes {
-            y = draw_paragraph(&g, x, y, w, &wrap(&format!("! {}", note), 60), COL_DIM);
+            y = draw_paragraph(&g, x, y, w, &wrap(&format!("! {}", note), 60), colors().dim);
         }
         y += 6;
-        let _ = draw_paragraph(&g, x, y, w, &wrap(info.source, 60), COL_DIM);
+        let _ = draw_paragraph(&g, x, y, w, &wrap(info.source, 60), colors().dim);
 
     }
 
@@ -3176,6 +3406,7 @@ mod app {
         if msg == WM_NCDESTROY {
             LIB_WINDOW.with(|window| { if window.get() == hwnd { window.set(null_mut()); } });
         }
+        if let Some(result)=appearance_message(hwnd,msg,wparam,lparam){return result;}
         dispatch(hwnd, msg, wparam, lparam, library_message)
     }
 
@@ -3201,7 +3432,7 @@ mod app {
                     0,
                     wide("BUTTON").as_ptr(),
                     wide("RU / EN").as_ptr(),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
                     318,
                     10,
                     68,
@@ -3215,7 +3446,7 @@ mod app {
                     0,
                     wide("LISTBOX").as_ptr(),
                     wide("").as_ptr(),
-                    WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+                    WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
                     0,
                     46,
                     392,
@@ -3232,6 +3463,8 @@ mod app {
                 state.hwnd = hwnd;
                 state.list = list;
                 state.edit = edit;
+                rebuild_library_menu(hwnd);
+                refresh_appearance(hwnd);
                 lib_rebuild(state);
                 0
             }
@@ -3249,6 +3482,7 @@ mod app {
             }
             WM_COMMAND => {
                 let id = wparam & 0xffff;
+                if appearance_command(hwnd,id){return 0;}
                 let code = (wparam >> 16) & 0xffff;
                 if id == 3001 {
                     state.lang = match state.lang {
@@ -3301,7 +3535,7 @@ mod app {
             instance,
             icon: null_mut(),
             cursor: LoadCursorW(null_mut(), 32512usize as *const u16),
-            background: 6usize as *mut c_void,
+            background: null_mut(),
             menu_name: null(),
             class_name: class.as_ptr(),
             icon_small: null_mut(),
@@ -3355,6 +3589,7 @@ mod app {
             prev(info);
         }));
         unsafe {
+            initialize_appearance();
             if arguments.iter().any(|a| a == "--library") {
                 let hwnd = open_library(null_mut(), Lang::Ru);
                 if hwnd.is_null() { std::process::exit(2); }
@@ -3415,7 +3650,7 @@ mod app {
                 h_instance: instance,
                 h_icon: null_mut(),
                 h_cursor: cursor,
-                hbr_background: 6usize as *mut c_void,
+                hbr_background: null_mut(),
                 lpsz_menu_name: null(),
                 lpsz_class_name: class_name.as_ptr(),
             };
