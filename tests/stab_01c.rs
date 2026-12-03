@@ -89,3 +89,73 @@ fn overflow_mul_destination_not_indexed() {
     assert!(i.warnings.iter().any(|w|w.contains("SIG-OFFSET")));
     assert!(i.get("M18446744073709551615").is_none());
 }
+
+#[test]
+fn exact_contact_and_coil_positions() {
+    let p = parse("STR #10010\nAND #10010\nOR-NOT #10010\nOUT-NOT #20010");
+    let i = Index::build(&p);
+    let uses = &i.get("#10010").unwrap().uses;
+    assert_eq!(uses.iter().map(|u| (u.line,u.op.as_str())).collect::<Vec<_>>(),
+        vec![(4,"STR"),(5,"AND"),(6,"OR-NOT")]);
+    let out=&i.get("#20010").unwrap().uses[0];
+    assert_eq!((out.line,out.op.as_str()),(7,"OUT-NOT"));
+    let hits=search::run(&p,&i,"#10010");
+    assert_eq!(hits.iter().map(|h|h.line).collect::<Vec<_>>(),vec![4,5,6]);
+    assert_eq!(search::run(&p,&i,"OUT-NOT")[0].line,7);
+}
+#[test]
+fn restored_branch_retains_original_source() {
+    let p=parse("STR #10010\nSTR #10011\nCNT M001,20\nOUT #20010");
+    assert!(p.warnings.is_empty(),"{:?}",p.warnings);
+    let i=Index::build(&p);
+    let a=&i.get("#10010").unwrap().uses[0];
+    let b=&i.get("#10011").unwrap().uses[0];
+    assert_eq!((a.rung,a.line,a.op.as_str()),(2,4,"STR"));
+    assert_eq!((b.rung,b.line,b.op.as_str()),(1,5,"STR"));
+    assert_eq!(p.sections[0].rungs[1].line,7);
+    assert!(cioprg_ladder::check::roundtrip(&p).ok());
+    assert_eq!(cioprg_ladder::selftest::run(&p,16).unwrap(),32);
+}
+#[test]
+fn group_and_cascade_have_distinct_output_lines() {
+    let p=parse("GSTR #10010\nGOUT #20010\nSTR #10020\nTMR M021,20\nOUT #20020");
+    let i=Index::build(&p);
+    let a=&i.get("#10017").unwrap().uses[0];
+    let b=&i.get("#20017").unwrap().uses[0];
+    assert_eq!((a.line,a.op.as_str()),(4,"GSTR"));
+    assert_eq!((b.line,b.op.as_str()),(5,"GOUT"));
+    let out=&i.get("#20020").unwrap().uses[0];
+    assert_eq!((out.line,out.op.as_str()),(8,"OUT"));
+    assert_eq!(search::run(&p,&i,"GRP")[0].line,4);
+    assert_eq!(search::run(&p,&i,"GOUT")[0].line,5);
+}
+#[test]
+fn joined_branches_and_selftest_cover_every_contact() {
+    let p=parse("STR #10010\nAND-NOT #10011\nSTR #10012\nOR #10013\nOR-STR\nOUT #20010");
+    let i=Index::build(&p);
+    for (addr,line,op) in [("#10010",4,"STR"),("#10011",5,"AND-NOT"),("#10012",6,"STR"),("#10013",7,"OR")] {
+        let u=&i.get(addr).unwrap().uses[0];
+        assert_eq!((u.line,u.op.as_str()),(line,op));
+    }
+    assert_eq!(cioprg_ladder::selftest::run(&p,64).unwrap(),64);
+}
+#[test]
+fn incomplete_stack_is_explicit_error() {
+    for body in ["STR #10010","STR #10010\nSTR #10011\nOUT #20011"] {
+        let p=parse(body);
+        assert!(p.warnings.iter().any(|w|w.contains("PAR-STACK")),"{:?}",p.warnings);
+    }
+}
+#[test]
+fn complexity_limit_recovers_without_invented_output() {
+    for body in [
+        (0..130).map(|_|"STR #10010").collect::<Vec<_>>().join("\n"),
+        format!("STR #10010\n{}",(0..512).map(|_|"AND #10011").collect::<Vec<_>>().join("\n"))
+    ] {
+        let p=parse(&format!("{body}\nOUT #20010\nSTR #10020\nOUT #20020"));
+        let i=Index::build(&p);
+        assert!(p.warnings.iter().any(|w|w.contains("PAR-LIMIT")));
+        assert!(i.get("#20010").is_none());
+        assert!(i.get("#20020").is_some());
+    }
+}

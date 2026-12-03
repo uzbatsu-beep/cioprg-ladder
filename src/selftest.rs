@@ -19,7 +19,7 @@ fn eval_flat(instrs: &[Instr], values: &HashMap<String, bool>) -> Option<bool> {
         }
     };
 
-    for i in &instrs[..instrs.len().saturating_sub(1)] {
+    for i in instrs {
         match i.op.as_str() {
             "STR" => {
                 if let Some(a) = acc.take() {
@@ -33,22 +33,24 @@ fn eval_flat(instrs: &[Instr], values: &HashMap<String, bool>) -> Option<bool> {
                 }
                 acc = Some(!val(i));
             }
-            "AND" => acc = Some(acc.unwrap_or(true) && val(i)),
-            "AND-NOT" => acc = Some(acc.unwrap_or(true) && !val(i)),
-            "OR" => acc = Some(acc.unwrap_or(false) || val(i)),
-            "OR-NOT" => acc = Some(acc.unwrap_or(false) || !val(i)),
+            "AND" => acc = Some(acc? && val(i)),
+            "AND-NOT" => acc = Some(acc? && !val(i)),
+            "OR" => acc = Some(acc? || val(i)),
+            "OR-NOT" => acc = Some(acc? || !val(i)),
             "AND-STR" => {
-                let prev = stack.pop().unwrap_or(true);
-                acc = Some(prev && acc.unwrap_or(true));
+                let prev = stack.pop()?;
+                let current = acc?;
+                acc = Some(prev && current);
             }
             "OR-STR" => {
-                let prev = stack.pop().unwrap_or(false);
-                acc = Some(prev || acc.unwrap_or(false));
+                let prev = stack.pop()?;
+                let current = acc?;
+                acc = Some(prev || current);
             }
-            _ => {}
+            _ => return None,
         }
     }
-    acc
+    if stack.is_empty() { acc } else { None }
 }
 
 struct Rng(u64);
@@ -94,10 +96,10 @@ pub fn run(p: &Program, trials: u64) -> Result<usize, Vec<String>> {
         }
         for rung in p.rungs() {
             let Some(cond) = &rung.cond else { continue };
-            // A rung that continues an earlier `STR` block has no condition of
-            // its own in the instruction list, so only rungs whose instructions
-            // spell out the condition can be compared here.
-            let Some(flat) = eval_flat(&rung.instrs, &values) else {
+            let Some(flat) = eval_flat(&rung.condition_instrs, &values) else {
+                if failures.len() < 10 {
+                    failures.push(format!("строка {}: некорректный исходный стек условия", rung.line));
+                }
                 continue;
             };
             let tree = cond.eval(&mut |bit| *values.get(&bit.addr).unwrap_or(&false));

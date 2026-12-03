@@ -18,9 +18,18 @@ use crate::model::{BitRef, CoilKind, Expr, Instr, Out, Rung};
 
 const CONTACT_OPS: [&str; 6] = ["STR", "STR-NOT", "AND", "AND-NOT", "OR", "OR-NOT"];
 
+// Viewer complexity bounds, not limits of controller firmware.
+const MAX_STACK_DEPTH: usize = 128;
+const MAX_CONDITION_INSTRS: usize = 512;
+
+struct Condition {
+    expr: Expr,
+    source: Vec<Instr>,
+}
+
 struct Machine {
-    acc: Option<Expr>,
-    stack: Vec<Expr>,
+    acc: Option<Condition>,
+    stack: Vec<Condition>,
     buf: Vec<Instr>,
     rung_line: usize,
     /// Предыдущая инструкция завершила цепь — следующая выходная инструкция
@@ -39,53 +48,51 @@ impl Machine {
         }
     }
 
+    fn exceeds_limit(&self, instr: &Instr) -> bool {
+        let len = self.acc.as_ref().map_or(0, |a| a.source.len());
+        match instr.op.as_str() {
+            "STR" | "STR-NOT" => self.acc.is_some() && self.stack.len() >= MAX_STACK_DEPTH,
+            "AND" | "AND-NOT" | "OR" | "OR-NOT" => len >= MAX_CONDITION_INSTRS,
+            "AND-STR" | "OR-STR" => self.stack.last().is_some_and(|prev| {
+                prev.source.len() + len + 1 > MAX_CONDITION_INSTRS
+            }),
+            _ => false,
+        }
+    }
+
     fn push_contact(&mut self, instr: &Instr, negated: bool) {
         self.cascadable = false;
-        let bit = bit_of(instr);
-        let leaf = Expr::bit(bit, negated);
+        let leaf = Expr::bit(bit_of(instr), negated);
         match instr.op.as_str() {
             "STR" | "STR-NOT" => {
-                if let Some(prev) = self.acc.take() {
-                    self.stack.push(prev);
-                }
-                self.acc = Some(leaf);
+                if let Some(prev) = self.acc.take() { self.stack.push(prev); }
+                self.acc = Some(Condition { expr: leaf, source: vec![instr.clone()] });
             }
-            "AND" | "AND-NOT" => {
-                self.acc = Some(match self.acc.take() {
-                    Some(a) => Expr::and(a, leaf),
-                    None => leaf,
-                });
-            }
-            "OR" | "OR-NOT" => {
-                self.acc = Some(match self.acc.take() {
-                    Some(a) => Expr::or(a, leaf),
-                    None => leaf,
-                });
+            "AND" | "AND-NOT" | "OR" | "OR-NOT" => {
+                let Some(mut prev) = self.acc.take() else { return; }; // validated in build
+                prev.expr = if instr.op.starts_with("AND") {
+                    Expr::and(prev.expr, leaf)
+                } else {
+                    Expr::or(prev.expr, leaf)
+                };
+                prev.source.push(instr.clone());
+                self.acc = Some(prev);
             }
             _ => unreachable!(),
         }
     }
 
-    fn join(&mut self, and: bool) -> Option<String> {
+    fn join(&mut self, instr: &Instr) {
         self.cascadable = false;
-        match (self.stack.pop(), self.acc.take()) {
-            (Some(prev), Some(cur)) => {
-                self.acc = Some(if and {
-                    Expr::and(prev, cur)
-                } else {
-                    Expr::or(prev, cur)
-                });
-                None
-            }
-            (Some(prev), None) => {
-                self.acc = Some(prev);
-                None
-            }
-            (None, cur) => {
-                self.acc = cur;
-                Some("лишняя AND-STR/OR-STR без открытого блока".to_string())
-            }
-        }
+        let (Some(mut prev), Some(cur)) = (self.stack.pop(), self.acc.take()) else { return; };
+        prev.expr = if instr.op == "AND-STR" {
+            Expr::and(prev.expr, cur.expr)
+        } else {
+            Expr::or(prev.expr, cur.expr)
+        };
+        prev.source.extend(cur.source);
+        prev.source.push(instr.clone());
+        self.acc = Some(prev);
     }
 }
 
@@ -165,7 +172,14 @@ pub fn build(
             i += 1;
             continue;
         }
-        if m.buf.is_empty() && m.acc.is_none() && m.stack.is_empty() {
+        if m.exceeds_limit(instr) {
+            warnings.push(format!("[ERROR PAR-LIMIT] строка {}: превышен лимит сложности условия ({} инструкций) или вложенности стека ({})", instr.line, MAX_CONDITION_INSTRS, MAX_STACK_DEPTH));
+            m = Machine::new();
+            recovering = true;
+            i += 1;
+            continue;
+        }
+        if m.buf.is_empty() {
             m.rung_line = instr.line;
         }
         m.buf.push(instr.clone());
@@ -239,9 +253,7 @@ pub fn build(
 
         match op {
             "AND-STR" | "OR-STR" => {
-                if let Some(w) = m.join(op == "AND-STR") {
-                    warnings.push(format!("строка {}: {}", instr.line, w));
-                }
+                m.join(instr);
             }
             "OUT" | "OUT-NOT" | "SET" | "RST" => {
                 let kind = match op {
@@ -280,13 +292,14 @@ pub fn build(
 
     if !m.buf.is_empty() {
         warnings.push(format!(
-            "строка {}: программа заканчивается без выходной инструкции",
+            "[ERROR PAR-STACK] строка {}: программа заканчивается без выходной инструкции",
             m.buf[0].line
         ));
     }
     if !m.stack.is_empty() {
         warnings.push(format!(
-            "конец секции: незакрытая параллельная ветка ({} блок(ов) STR)",
+            "[ERROR PAR-STACK] строка {}: незакрытая параллельная ветка ({} блок(ов) STR)",
+            m.stack.first().and_then(|c| c.source.first()).map_or(0, |i| i.line),
             m.stack.len()
         ));
     }
@@ -305,20 +318,18 @@ fn finish(
     line: usize,
     notes: &HashMap<usize, Vec<String>>,
 ) -> Rung {
-    let mut cond = m.acc.take();
-    if cond.is_none() {
-        // The controller keeps earlier `STR` blocks on its stack: an output
-        // that finds no fresh condition continues the previous branch.  This
-        // is how `STR a / STR b / CNT ... / OUT c` becomes "counter on b, coil
-        // on a".
-        cond = m.stack.pop();
-    }
+    let condition = m.acc.take().or_else(|| m.stack.pop());
+    let (cond, condition_instrs) = match condition {
+        Some(c) => (Some(c.expr), c.source),
+        None => (None, Vec::new()),
+    };
     let rung_line = if m.rung_line == 0 { line } else { m.rung_line };
     m.cascadable = matches!(out, Out::Func { .. });
     Rung {
         index: 0,
         line: rung_line,
         cond,
+        condition_instrs,
         out,
         extra: Vec::new(),
         instrs: std::mem::take(&mut m.buf),
