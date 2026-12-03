@@ -101,61 +101,75 @@ const JS: &str = r#"
   var secs = Array.prototype.slice.call(document.querySelectorAll('.sec'));
   var hits = [], pos = -1;
 
-  function esc(s) {
-    return s.replace(/[&<>"]/g, function (c) {
-      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
-    });
-  }
-  function terms() {
-    return q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  }
-  function plain(s) { return s.replace(/#/g, ''); }
-  function paint(card, ts) {
-    var labels = card.querySelectorAll('svg text.lbl');
-    for (var i = 0; i < labels.length; i++) {
-      var t = labels[i], v = t.textContent.toLowerCase();
-      var hit = ts.length > 0 && ts.some(function (x) {
-        return v.indexOf(x) >= 0 || plain(v).indexOf(plain(x)) >= 0;
-      });
-      t.classList.toggle('hl', hit);
+  var meta = document.getElementById('search-index');
+  var bitKeys = new Set(meta.getAttribute('data-bits').split(' '));
+  var known = new Set(meta.getAttribute('data-known').split(' '));
+  function key(q) {
+    var u=q.toUpperCase(), m=u.match(/^(W#?|#|M)?([0-9]+)$/);
+    if(m) {
+      var n=m[2].replace(/^0+(?=\d)/,'');
+      if(n.length>20 || (n.length===20 && n>'18446744073709551615')) return null;
+      var pre=m[1]||'';
+      if(pre==='M') return 'M'+n;
+      if(pre[0]==='W') return 'W'+n.padStart(5,'0');
+      if(!/[0-7]$/.test(n)) return null;
+      return n.padStart(5,'0');
     }
-    var pre = card.querySelector('pre');
-    if (!pre) return;
-    var orig = pre.getAttribute('data-orig');
-    if (orig === null) { orig = pre.textContent; pre.setAttribute('data-orig', orig); }
-    if (!ts.length) { pre.textContent = orig; return; }
-    var html = esc(orig);
-    ts.forEach(function (t) {
-      var et = esc(t);
-      if (et) html = html.split(et).join('<mark>' + et + '</mark>');
-    });
-    pre.innerHTML = html;
+    m=u.match(/^[TCDBI]([0-9]+)$/);
+    if(m) {
+      var v=m[1].replace(/^0+(?=\d)/,'');
+      if(v.length<=19 || (v.length===20 && v<='18446744073709551615')) return u;
+    }
+    return null;
+  }
+  function query() {
+    var raw=q.value.trim(), mode='auto', m=raw.match(/^(addr|read|write|op|text):/i);
+    if(m){mode=m[1].toLowerCase();raw=raw.slice(m[0].length).trim();}
+    var k=key(raw), u=raw.toUpperCase();
+    if(mode==='auto'){
+      if(/^#|^W#|^W\d+$/.test(u) || (k!==null && (/^[MTCDBI]/.test(u)||bitKeys.has(k)))) mode='addr';
+      else if(known.has(u)) mode='op';
+      else mode='text';
+    }
+    return {raw:raw,key:k,mode:mode,upper:u};
+  }
+  function matches(c,t) {
+    if(!t.raw)return true;
+    if(t.mode==='text')return (c.getAttribute('data-text')||'').indexOf(t.raw.toLowerCase())>=0;
+    if(t.mode==='op')return (c.getAttribute('data-op')||'').split(' ').indexOf(t.upper)>=0;
+    return t.key!==null && (c.getAttribute('data-'+t.mode)||'').split(' ').indexOf(t.key)>=0;
+  }
+  function paint(card,t) {
+    var labels=card.querySelectorAll('svg text.lbl');
+    for(var i=0;i<labels.length;i++){
+      var v=labels[i].textContent.trim(), on=false;
+      if(t.raw){
+        if(t.mode==='op')on=v.toUpperCase()===t.upper;
+        else if(t.mode==='text')on=v.toLowerCase().indexOf(t.raw.toLowerCase())>=0;
+        else on=key(v)===t.key && t.key!==null;
+      }
+      labels[i].classList.toggle('hl',on);
+    }
   }
   function apply() {
-    var ts = terms();
-    var found = 0;
-    cards.forEach(function (c) {
-      var txt = c.getAttribute('data-text') || '';
-      var ok = ts.length === 0 || ts.every(function (t) { return txt.indexOf(t) >= 0; });
-      c.classList.toggle('hide', !ok);
-      c.classList.toggle('hit', ok && ts.length > 0);
-      if (ok) { found++; paint(c, ok ? ts : []); } else { paint(c, []); }
+    var t=query(),found=0;
+    cards.forEach(function(c){
+      var ok=matches(c,t);
+      c.classList.toggle('hide',!ok);
+      c.classList.toggle('hit',ok&&!!t.raw);
+      c.classList.remove('cur');
+      if(ok)found++;
+      paint(c,ok?t:{raw:''});
     });
-    secs.forEach(function (s) {
-      s.classList.toggle('hide', !s.querySelector('.rung:not(.hide)'));
-    });
-    hits = ts.length ? cards.filter(function (c) { return !c.classList.contains('hide'); }) : [];
-    pos = -1;
-    if (ts.length) {
-      cnt.textContent = found ? found + ' из ' + cards.length : 'нет совпадений';
-    } else {
-      cnt.textContent = cards.length + ' цепей';
-    }
+    secs.forEach(function(s){s.classList.toggle('hide',!!t.raw&&!s.querySelector('.rung:not(.hide)'));});
+    hits=t.raw?cards.filter(function(c){return !c.classList.contains('hide');}):[];
+    pos=-1;
+    cnt.textContent=t.raw?(found?found+' из '+cards.length:'нет совпадений'):cards.length+' цепей';
   }
   function go(step) {
     if (!hits.length) return;
     if (pos >= 0) hits[pos].classList.remove('cur');
-    pos = (pos + step + hits.length) % hits.length;
+    pos = pos < 0 ? (step < 0 ? hits.length - 1 : 0) : (pos + step + hits.length) % hits.length;
     hits[pos].classList.add('cur');
     hits[pos].scrollIntoView({behavior: 'smooth', block: 'center'});
   }
@@ -170,16 +184,15 @@ const JS: &str = r#"
   document.addEventListener('click', function (e) {
     var g = e.target.closest ? e.target.closest('[data-sig]') : null;
     if (!g) return;
-    q.value = '#' + g.getAttribute('data-sig');
+    q.value = 'addr:' + g.getAttribute('data-sig');
     apply();
     if (hits.length) { pos = -1; go(1); }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === '/' && document.activeElement !== q) { e.preventDefault(); q.focus(); }
   });
-  if (location.hash.length > 1) {
-    q.value = decodeURIComponent(location.hash.slice(1));
-    apply();
+  if (location.hash.length > 1 && !/^#[sr]\d+$/.test(location.hash)) {
+    try { q.value = decodeURIComponent(location.hash.slice(1)); } catch (_) {}
   }
   apply();
 })();
@@ -260,6 +273,22 @@ pub fn render(p: &Program, file: &str) -> String {
 
     // ---- diagnostics ---------------------------------------------------
     let index = crate::signals::Index::build(p);
+    let mut addresses = vec![std::collections::BTreeSet::<String>::new();p.rung_count()+1];
+    let mut reads = addresses.clone();
+    let mut writes = addresses.clone();
+    for signal in index.iter() {
+        // Signal.addr preserves display spelling (M001, W#30010).
+        // HTML matching must use the same canonical key as Index::get.
+        let key = crate::signals::normalize(&signal.addr);
+        for usage in &signal.uses {
+            addresses[usage.rung].insert(key.clone());
+            if matches!(usage.role,crate::instr::Role::Read|crate::instr::Role::ReadWrite) { reads[usage.rung].insert(key.clone()); }
+            if matches!(usage.role,crate::instr::Role::Write|crate::instr::Role::ReadWrite) { writes[usage.rung].insert(key.clone()); }
+        }
+    }
+    let keys = index.iter().filter(|s|s.kind==crate::signals::Kind::Bit).map(|s|crate::signals::normalize(&s.addr)).collect::<Vec<_>>().join(" ");
+    let ops = crate::instr::all().iter().map(|i|i.op).collect::<Vec<_>>().join(" ");
+    let _=writeln!(h,"<div id=\"search-index\" hidden data-bits=\"{}\" data-known=\"{}\"></div>",esc(&keys),esc(&ops));
     let diagnostics: Vec<&String> = p.warnings.iter().chain(index.warnings.iter()).collect();
     if !diagnostics.is_empty() {
         let _ = writeln!(
@@ -296,9 +325,13 @@ pub fn render(p: &Program, file: &str) -> String {
             let svg = rung_svg(r);
             let _ = writeln!(
                 h,
-                "<article class=\"rung\" id=\"r{}\" data-text=\"{}\">",
+                "<article class=\"rung\" id=\"r{}\" data-text=\"{}\" data-addr=\"{}\" data-read=\"{}\" data-write=\"{}\" data-op=\"{}\">",
                 global,
-                esc(&r.search_text())
+                esc(&r.search_text()),
+                esc(&addresses[global].iter().cloned().collect::<Vec<_>>().join(" ")),
+                esc(&reads[global].iter().cloned().collect::<Vec<_>>().join(" ")),
+                esc(&writes[global].iter().cloned().collect::<Vec<_>>().join(" ")),
+                esc(&r.instrs.iter().map(|i|i.op.as_str()).chain(r.outputs().filter(|o|o.op()=="GRP").map(|_|"GRP")).collect::<Vec<_>>().join(" "))
             );
             let _ = writeln!(
                 h,

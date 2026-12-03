@@ -111,3 +111,18 @@ Run 47046829657 после merge PR #5: FAIL, export_protection, тестовы�
 - SC-13: ограничения 128/512, диагностика PAR-LIMIT, восстановление после нового STR.
 
 Ручная проверка правого инспектора, поиска, комментариев после изменения source-line. Полный replay исполнения контроллера и независимая проверка распределения стека между выходами не реализованы; selftest проверяет булево выражение по сохранённой последовательности условия. WB/TB/NC-QA не подтверждены. Публичный релиз только по запросу.
+
+## STAB-01D — ES-QA
+
+- ES-01: точный адрес, алиасы, отсутствующий/невалидный адрес и константа; addr/read/write/op/text.
+- ES-02: BMOV/GRP/слова и покрытые адреса, раздельные роли.
+- ES-03: CLI AND по сети, точные строки, предупреждение о неполном анализе.
+- ES-04: HTML офлайн, те же запросы и множество сетей; клик по SVG, сброс, секции, prev/next; ручная проверка браузера обязательна.
+- ES-05: GUI контекстное меню, Enter, F3/Shift+F3, переход к секции/сети, прокрутка, вкладка мнемоник и восстановленная ветвь.
+- ES-06: отсутствие ложной подсветки соседнего адреса, повторная загрузка, пустой запрос, регрессия NC/TB/WB.
+
+HTML использует экспорт Rust-индекса, но выполняет режимы запроса в JS и группирует по сетям; CLI допускает несколько аргументов, GUI/HTML — один запрос (text: поддерживает пробелы). Не заявляется полное паритетное тестирование браузера. Автотесты tests/stab_01d.rs. Поиск по импортированным именам и заметкам, точное выделение графического операнда и граф зависимостей — следующие функциональные улучшения.
+
+PR #10 CI correction: runs 47054983590 / 47054976650 failed at compile (src/main.rs:72, unescaped quotes in CLI help). Escaped quotes, added CLI help regression. Mnemonics scroll uses the same source_rows as rendering, including restored condition. All original tests retained; rerun Debug/Release CI before merge.
+
+PR #10 second CI correction: runs 47056276775 / 47056269240 compiled and reached tests, but HTML semantic index test failed (display address M001 instead of canonical M1). Export canonical keys via signals::normalize for addr/read/write and global bit keys, preserving display text. Original failing assertion retained. Added per-card parity regression for bit/word/register aliases and covered bits; browser interaction still requires manual acceptance.

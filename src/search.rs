@@ -60,92 +60,95 @@ pub fn classify_query(q: &str) -> Kind {
     Kind::Constant
 }
 
-/// Найти все совпадения. Порядок — по номеру цепи.
-pub fn run(program: &Program, index: &Index, query: &str) -> Vec<Hit> {
+/// Explicit query modes; Auto retains backward-compatible address/op/text detection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode { Auto, Address, Read, Write, Op, Text }
+
+pub fn query_parts(query: &str) -> (Mode, &str) {
     let q = query.trim();
-    if q.is_empty() {
-        return Vec::new();
-    }
-    let mut hits: Vec<Hit> = Vec::new();
-    let kind = classify(q);
-    let upper = q.to_ascii_uppercase();
-    let word_alias = upper.strip_prefix('W').is_some_and(|digits| {
-        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
-            && classify(&format!("W#{digits}")) == Kind::Word
-    });
-    let bit_alias = q.bytes().all(|b| b.is_ascii_digit())
-        && index.get(q).is_some_and(|s| s.kind == Kind::Bit);
-
-    if kind != Kind::Constant || word_alias || bit_alias {
-        // Алиасы индекса не должны превращаться в поиск подстроки.
-        let addr = normalize(q);
-        if let Some(signal) = index.get(&addr) {
-            for u in &signal.uses {
-                hits.push(Hit {
-                    rung: u.rung,
-                    section: u.section,
-                    rung_index: u.rung_index,
-                    line: u.line,
-                    kind: match u.role {
-                        crate::instr::Role::Write => HitKind::Write,
-                        crate::instr::Role::ReadWrite => HitKind::ReadWrite,
-                        crate::instr::Role::Read => HitKind::Read,
-                    },
-                    what: format!("{} · {}", q, u.op),
-                });
-            }
-        }
-        return finish(hits);
-    }
-
-    let by_op = instr::known(&upper);
-    let lower = q.to_lowercase();
-    let mut global = 0usize;
-    for (section, sec) in program.sections.iter().enumerate() {
-        for rung in &sec.rungs {
-            global += 1;
-            let text = rung.text().to_lowercase();
-            if by_op {
-                if let Some(line) = rung.instrs.iter().find(|i| i.op.eq_ignore_ascii_case(&upper) || (upper == "GRP" && i.op == "GSTR")).map(|i| i.line) {
-                    hits.push(Hit {
-                        rung: global,
-                        section,
-                        rung_index: rung.index,
-                        line,
-                        kind: HitKind::Instruction,
-                        what: upper.clone(),
-                    });
-                }
-            } else if text.contains(&lower) {
-                hits.push(Hit {
-                    rung: global,
-                    section,
-                    rung_index: rung.index,
-                    line: rung.instrs.iter().find(|i| i.raw.to_lowercase().contains(&lower)).map_or(rung.line, |i| i.line),
-                    kind: HitKind::Text,
-                    what: q.to_string(),
-                });
-            }
-        }
-    }
-    finish(hits)
+    if let Some((prefix, value)) = q.split_once(':') {
+        let mode = match prefix.to_ascii_lowercase().as_str() {
+            "addr" => Mode::Address, "read" => Mode::Read, "write" => Mode::Write,
+            "op" => Mode::Op, "text" => Mode::Text,
+            _ => return (Mode::Auto, q),
+        };
+        (mode, value.trim())
+    } else { (Mode::Auto, q) }
+}
+/// A canonical exact address or None. Bare digits only become addresses
+/// in Auto when the caller finds an existing bit in the index.
+pub fn address_key(q: &str) -> Option<String> {
+    let upper = q.trim().to_ascii_uppercase();
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u64>().is_ok();
+    if classify(&upper) != Kind::Constant
+        || upper.strip_prefix('W').is_some_and(digits)
+        || (digits(&upper) && upper.ends_with(|c: char| ('0'..='7').contains(&c))) {
+        Some(crate::signals::normalize(&upper))
+    } else { None }
 }
 
-fn finish(mut hits: Vec<Hit>) -> Vec<Hit> {
-    hits.sort_by_key(|h| (h.rung, h.line, h.what.clone()));
-    // Совпадения по адресу не склеиваем: один адрес может встречаться в сети
-    // несколько раз (например, в контакте и в катушке). Текстовые и
-    // инструкционные совпадения группируем по сети.
-    hits.dedup_by(|a, b| {
-        a.rung == b.rung
-            && a.kind == b.kind
-            && !matches!(a.kind, HitKind::Read | HitKind::Write | HitKind::ReadWrite)
-    });
+/// Exact indexed occurrences, not guesses from text.
+pub fn run(program: &Program, index: &Index, query: &str) -> Vec<Hit> {
+    let (mut mode, q) = query_parts(query);
+    if q.is_empty() { return Vec::new(); }
+    let key = address_key(q);
+    let upper = q.to_ascii_uppercase();
+    if mode == Mode::Auto {
+        mode = if classify(q) != Kind::Constant || upper.starts_with('#') || upper.starts_with("W#")
+            || upper.strip_prefix('W').is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            || key.as_ref().is_some_and(|k| index.get(k).is_some_and(|s| s.kind == Kind::Bit)) {
+            Mode::Address
+        } else if instr::known(&upper) { Mode::Op } else { Mode::Text };
+    }
+    let mut hits = Vec::new();
+    if matches!(mode, Mode::Address | Mode::Read | Mode::Write) {
+        if let Some(signal) = key.as_ref().and_then(|k| index.get(k)) {
+            for u in &signal.uses {
+                use crate::instr::Role;
+                if mode == Mode::Read && !matches!(u.role, Role::Read | Role::ReadWrite) { continue; }
+                if mode == Mode::Write && !matches!(u.role, Role::Write | Role::ReadWrite) { continue; }
+                hits.push(Hit { rung:u.rung, section:u.section, rung_index:u.rung_index, line:u.line,
+                    kind:match u.role { Role::Read=>HitKind::Read, Role::Write=>HitKind::Write, Role::ReadWrite=>HitKind::ReadWrite },
+                    what:format!("{} · {}",q,u.op) });
+            }
+        }
+    } else {
+        let lower = q.to_lowercase();
+        let mut global = 0;
+        for (section, sec) in program.sections.iter().enumerate() {
+            for rung in &sec.rungs {
+                global += 1;
+                for i in &rung.instrs {
+                    let matched = if mode == Mode::Op {
+                        i.op.eq_ignore_ascii_case(&upper) || (upper == "GRP" && i.op == "GSTR")
+                    } else { i.raw.to_lowercase().contains(&lower) };
+                    if matched {
+                        hits.push(Hit { rung:global, section, rung_index:rung.index,line:i.line,
+                            kind:if mode==Mode::Op {HitKind::Instruction} else {HitKind::Text},
+                            what:i.raw.clone() });
+                    }
+                }
+            }
+        }
+    }
+    hits.sort_by(|a,b| (a.rung,a.line).cmp(&(b.rung,b.line)));
     hits
 }
 
-fn normalize(q: &str) -> String {
-    crate::signals::normalize(q)
+/// CLI compatibility: multiple separately supplied terms are ANDed by rung.
+/// All exact occurrences of each term in the intersection are retained.
+pub fn run_all(program: &Program, index: &Index, queries: &[String]) -> Vec<Hit> {
+    use std::collections::BTreeSet;
+    let groups: Vec<_> = queries.iter().map(|q|run(program,index,q)).collect();
+    let Some(first)=groups.first() else { return Vec::new(); };
+    let mut common:BTreeSet<_>=first.iter().map(|h|h.rung).collect();
+    for group in groups.iter().skip(1) {
+        let rungs:BTreeSet<_>=group.iter().map(|h|h.rung).collect();
+        common.retain(|r|rungs.contains(r));
+    }
+    let mut hits:Vec<_>=groups.into_iter().flatten().filter(|h|common.contains(&h.rung)).collect();
+    hits.sort_by_key(|h|(h.rung,h.line));
+    hits
 }
 
 #[cfg(test)]
