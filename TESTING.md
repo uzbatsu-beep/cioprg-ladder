@@ -159,3 +159,14 @@ PR #10 second CI correction: runs 47056276775 / 47056269240 compiled and reached
 - B-06: regression A-01–06, legacy CI, исходный LST неизменён. Точное выделение source-line, контекстные меню, комментарии и экспорт — C.
 
 Автотесты: variable height range, cascade geometry, zoom/constant, synthetic 2000 networks. До Windows визуальной проверки не считать B принятым. Legacy GPU/RDP не проверяем по согласованию.
+
+## GUI-NEXT.C — GN-C-QA
+
+- C-01: автоматические и ручные имена, приоритеты, кириллица UTF-8, ошибка чтения, таблица/инспектор.
+- C-02: сетевой и сигнальный комментарий, multiline, отмена, подтверждение удаления/legacy, F5, конфликт внешнего изменения и повреждённый sidecar; исходный LST неизменён.
+- C-03: адрес/read/write/op/text/name/note, F3/Shift+F3, клики XREF и history; точный исходный LST, однозначный графический выбор, GRP/cascade.
+- C-04: ПКМ на сети, сигнале/операнде и таблице, копирование, фильтр и сортировка сигналов, библиотека.
+- C-05: CSV UTF-8, HTML, SVG, запрет перезаписи, отказ записи. HTML/SVG не включают имена/комментарии, CSV полный индекс.
+- C-06: регрессия A+B, реальные файлы и функциональный паритет в D. Legacy encoding/orphan migration и concurrency остаются ограничениями.
+
+5 новых автоматических тестов: история, CSV экранирование, create_new, notes/name/search/conflict, provenance повторных контактов/каскада. Windows UI QA обязательна.

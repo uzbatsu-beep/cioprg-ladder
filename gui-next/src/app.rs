@@ -1,4 +1,4 @@
-use crate::{document::{Document,Network},panels::{self,Tab},theme};
+use crate::{document::{Document,Network},panels::{self,Tab},theme,engineering::{self,Action,Target,Editor,History,Location}};
 use cioprg_ladder::{search::Hit,theme::{Mode,Settings}};
 use eframe::egui::{self,Key,Layout,Align};
 use std::path::PathBuf;
@@ -17,6 +17,7 @@ pub struct App {
     show_inspector:bool,
     show_library:bool,
     ladder:crate::ladder::View,
+    editor:Option<Editor>,history:History,signal:Option<String>,hit_pos:Option<usize>,signal_filter:String,signal_sort:usize,library_query:String,focus_search:bool,
 }
 impl App{
     pub fn new(cc:&eframe::CreationContext<'_>, initial:Option<PathBuf>)->Self{
@@ -24,11 +25,12 @@ impl App{
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx,settings);
         let mut app=Self{document:None,selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
-            tab:Tab::Mnemonics,settings,error,show_bottom:true,show_inspector:true,show_library:false,ladder:crate::ladder::View::default()};
+            tab:Tab::Mnemonics,settings,error,show_bottom:true,show_inspector:true,show_library:false,ladder:crate::ladder::View::default(),editor:None,history:History::default(),signal:None,hit_pos:None,signal_filter:String::new(),signal_sort:0,library_query:String::new(),focus_search:false};
         if let Some(path)=initial {app.open(path);}
         app
     }
     fn open(&mut self,path:PathBuf){
+        if self.editor.is_some(){self.error=Some("Сначала сохраните или отмените редактирование комментария".into());return;}
         match Document::open(&path){
             Ok(doc)=>{
                 self.selected=doc.first();
@@ -38,7 +40,7 @@ impl App{
                 self.filter.clear();
                 self.query.clear();
                 self.hits.clear();
-                self.tab=Tab::Mnemonics;
+                self.tab=Tab::Mnemonics;self.history=History::default();self.signal=None;self.hit_pos=None;self.signal_filter.clear();self.record();
             }
             Err(e)=>self.error=Some(format!("Не удалось открыть {}: {e}",path.display())),
         }
@@ -50,12 +52,63 @@ impl App{
         if let Some(path)=self.document.as_ref().map(|d|d.path.clone()){self.open(path);}
     }
     fn close_document(&mut self){
+        if self.editor.is_some(){self.error=Some("Сначала закройте редактор комментария".into());return;}
         self.document=None;self.selected=None;self.source=None;self.ladder.reset_document();
-        self.filter.clear();self.query.clear();self.hits.clear();
+        self.filter.clear();self.query.clear();self.hits.clear();self.history=History::default();self.signal=None;self.hit_pos=None;
     }
     fn find(&mut self){
         self.hits=self.document.as_ref().map_or_else(Vec::new,|doc|doc.search(&self.query));
-        self.tab=Tab::Search;self.show_bottom=true;
+        self.tab=Tab::Search;self.show_bottom=true;self.hit_pos=None;
+        if !self.hits.is_empty(){self.step_hit(true);}
+    }
+    fn record(&mut self){
+        if let Some(network)=self.selected{self.history.record(Location{network,line:self.source});}
+    }
+    fn jump(&mut self,key:Network,line:Option<usize>){
+        if let Some(doc)=&self.document{
+            if doc.rung(key).is_none(){return;}
+            self.selected=Some(key);self.source=line;
+            if let Some(line)=line{self.ladder.select_line(doc,key,line);}else{self.ladder.navigate();}
+        }
+    }
+    fn history_step(&mut self,forward:bool){
+        if let Some(loc)=self.history.step(forward){self.signal=None;self.jump(loc.network,loc.line);}
+    }
+    fn step_hit(&mut self,forward:bool){
+        if self.hits.is_empty(){return;}
+        let len=self.hits.len();
+        let pos=match self.hit_pos{Some(i) if forward=>(i+1)%len,Some(i)=>(i+len-1)%len,None if forward=>0,None=>len-1};
+        self.hit_pos=Some(pos);
+        if let Some((key,line))=self.document.as_ref().and_then(|d|d.hit_network(&self.hits[pos]).map(|k|(k,self.hits[pos].line))){
+            self.signal=None;self.jump(key,Some(line));self.record();
+        }
+    }
+    fn action(&mut self,action:Action){
+        match action{
+            Action::Jump(key,line)=>{self.jump(key,Some(line));self.record();}
+            Action::SelectSignal(addr)=>{self.signal=Some(addr);self.show_inspector=true;}
+            Action::Search(query)=>{self.query=query;self.find();}
+            Action::Edit(target)=>if self.editor.is_none(){if let Some(doc)=&self.document{self.editor=Some(Editor::new(doc,target));}},
+        }
+    }
+    fn import_names(&mut self){
+        if self.document.is_none(){return;}
+        if let Some(path)=rfd::FileDialog::new().add_filter("Имена YASKAWA",&["dat","nam","DAT","NAM"]).pick_file(){
+            let result=self.document.as_mut().unwrap().import_names(&path);
+            self.error=Some(match result{Ok(n)=>format!("Импортировано имён: {n}"),Err(e)=>format!("Импорт: {e}")});
+        }
+    }
+    fn export(&mut self,ext:&str){
+        let Some(doc)=&self.document else{return;};
+        let text=match ext{
+            "csv"=>engineering::csv(doc),
+            "html"=>cioprg_ladder::html::render(&doc.program,&doc.file_name()),
+            "svg"=>{let Some(r)=self.selected.and_then(|k|doc.rung(k)) else{return;};cioprg_ladder::svg::rung_svg(r)},
+            _=>return,
+        };
+        if let Some(path)=rfd::FileDialog::new().add_filter(ext,&[ext]).set_file_name(format!("ladder.{ext}")).save_file(){
+            self.error=Some(match engineering::write_new(&path,ext,&text){Ok(p)=>format!("Экспорт: {}",p.display()),Err(e)=>format!("Экспорт не выполнен: {e}")});
+        }
     }
     fn save_theme(&mut self,ctx:&egui::Context){
         theme::apply(ctx,self.settings);
@@ -68,15 +121,27 @@ impl App{
                 if ui.button("Открыть…  Ctrl+O").clicked(){ui.close();self.pick();}
                 if ui.add_enabled(self.document.is_some(),egui::Button::new("Перечитать  F5")).clicked(){ui.close();self.reload();}
                 if ui.add_enabled(self.document.is_some(),egui::Button::new("Закрыть файл")).clicked(){ui.close();self.close_document();}
-                if ui.button("Выход").clicked(){ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);}
+                ui.separator();
+                if ui.add_enabled(self.document.is_some(),egui::Button::new("Импорт имён…")).clicked(){ui.close();self.import_names();}
+                for (title,ext) in [("Экспорт сигналов CSV…","csv"),("Экспорт программы HTML…","html"),("Экспорт выбранной сети SVG…","svg")]{
+                    if ui.add_enabled(self.document.is_some(),egui::Button::new(title)).clicked(){ui.close();self.export(ext);}
+                }
+                if ui.add_enabled(self.editor.is_none(),egui::Button::new("Выход")).clicked(){ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);}
             });
+            ui.menu_button("Поиск",|ui|{
+                if ui.button("Найти  Ctrl+F").clicked(){self.tab=Tab::Search;self.show_bottom=true;self.focus_search=true;ui.close();}
+                if ui.add_enabled(!self.hits.is_empty(),egui::Button::new("Следующее  F3")).clicked(){self.step_hit(true);ui.close();}
+                if ui.add_enabled(!self.hits.is_empty(),egui::Button::new("Предыдущее  Shift+F3")).clicked(){self.step_hit(false);ui.close();}
+            });
+            if ui.add_enabled(self.history.can_back(),egui::Button::new("←")).on_hover_text("Назад").clicked(){self.history_step(false);}
+            if ui.add_enabled(self.history.can_forward(),egui::Button::new("→")).on_hover_text("Вперёд").clicked(){self.history_step(true);}
             ui.menu_button("Вид",|ui|{
                 ui.checkbox(&mut self.show_inspector,"Инспектор");
                 ui.checkbox(&mut self.show_bottom,"Нижняя панель");
             });
             ui.menu_button("Справка",|ui|{
                 if ui.button("Библиотека инструкций").clicked(){self.show_library=true;ui.close();}
-                ui.small("GUI-NEXT.B · 0.16.0-alpha.2");
+                ui.small("GUI-NEXT.C · 0.16.0-alpha.3");
             });
             ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                 if ui.button("▤").on_hover_text("Библиотека инструкций (F1)").clicked(){self.show_library=true;}
@@ -99,10 +164,17 @@ impl eframe::App for App{
         if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::O)){self.pick();}
         if ctx.input(|i|i.key_pressed(Key::F5)){self.reload();}
         if ctx.input(|i|i.key_pressed(Key::F1)){self.show_library=true;}
+        if self.editor.is_none(){
+            if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::F)){self.tab=Tab::Search;self.show_bottom=true;self.focus_search=true;}
+            if ctx.input(|i|i.key_pressed(Key::F3)){self.step_hit(!ctx.input(|i|i.modifiers.shift));}
+            for (key,tab) in [(Key::F7,Tab::Mnemonics),(Key::F8,Tab::Signals),(Key::F9,Tab::Search)]{if ctx.input(|i|i.key_pressed(key)){self.tab=tab;self.show_bottom=true;}}
+            if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::M)){if let Some(k)=self.selected{self.action(Action::Edit(Target::Network(k)));}}
+        }
+        let mut action=None;
         egui::Panel::top("top").show(ui,|ui| self.top(ui));
         egui::Panel::bottom("status").show(ui,|ui|{
             ui.horizontal(|ui|{
-                ui.small("Offline · GUI-NEXT.B · UTF-8");
+                ui.small("Offline · GUI-NEXT.C · UTF-8");
                 if let Some(error)=&self.error{
                     ui.colored_label(egui::Color32::from_rgb(210,78,70),error);
                     if ui.small_button("×").clicked(){self.error=None;}
@@ -114,13 +186,13 @@ impl eframe::App for App{
             ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Фильтр сетей…").desired_width(f32::INFINITY));
             if let Some(doc)=&self.document{
                 let old=self.selected;
-                panels::navigator(ui,doc,&self.filter,&mut self.selected);
-                if self.selected!=old{self.source=None;self.ladder.navigate();}
+                panels::navigator(ui,doc,&self.filter,&mut self.selected,&mut action);
+                if self.selected!=old{self.source=None;self.signal=None;self.ladder.navigate();self.record();}
             }else{ui.weak("Файл не открыт");}
         });
         if self.show_inspector{
             egui::Panel::right("inspector").default_size(265.0).size_range(180.0..=420.0).resizable(true).show(ui,|ui|{
-                if let Some(doc)=&self.document{panels::inspector(ui,doc,self.selected,self.ladder.picked.as_ref());}
+                if let Some(doc)=&self.document{panels::inspector(ui,doc,self.selected,self.ladder.picked.as_ref(),self.signal.as_deref(),&mut action);}
             });
         }
         if self.show_bottom{
@@ -135,35 +207,52 @@ impl eframe::App for App{
                 if self.tab==Tab::Search{
                     let mut submit=false;
                     ui.horizontal(|ui|{
-                        let response=ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("addr: / read: / write: / op: / text:").desired_width(280.0));
-                        if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::F)){response.request_focus();}
+                        let response=ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("addr: / read: / write: / op: / text: / name: / note:").desired_width(280.0));
+                        if self.focus_search{response.request_focus();self.focus_search=false;}
                         submit=ui.button("Найти").clicked() || response.lost_focus()&&ctx.input(|i|i.key_pressed(Key::Enter));
                     });
                     if submit{self.find();}
                 }
+                if self.tab==Tab::Signals{
+                    ui.horizontal(|ui|{
+                        ui.add(egui::TextEdit::singleline(&mut self.signal_filter).hint_text("Адрес / имя / комментарий").desired_width(180.0));
+                        egui::ComboBox::from_id_salt("signal-sort").selected_text(["Адрес","Чтения","Записи","Использования"][self.signal_sort]).show_ui(ui,|ui|{
+                            for (i,label) in ["Адрес","Чтения","Записи","Использования"].into_iter().enumerate(){ui.selectable_value(&mut self.signal_sort,i,label);}
+                        });
+                    });
+                }
                 if let Some(doc)=&self.document{
-                    if let Some((key,line))=panels::dock(ui,doc,self.tab,self.selected,&self.hits,self.source){
-                        self.selected=Some(key);self.source=Some(line);self.ladder.navigate();
+                    if let Some((key,line))=panels::dock(ui,doc,self.tab,self.selected,&self.hits,self.source,self.hit_pos,&self.signal_filter,self.signal_sort,&mut action){
+                        if self.tab==Tab::Search{self.hit_pos=self.hits.iter().position(|h|h.line==line&&doc.hit_network(h)==Some(key));}
+                        action=Some(Action::Jump(key,line));
                     }
                 }
             });
         }
-        if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::F)){self.tab=Tab::Search;self.show_bottom=true;}
         egui::CentralPanel::default().show(ui,|ui|{
             if let Some(doc)=&self.document{
-                if self.ladder.show(ui,doc,&mut self.selected,self.settings){self.source=None;}
+                let previous=self.ladder.picked.clone();
+                let changed=self.ladder.show(ui,doc,&mut self.selected,self.settings,&mut action);
+                if changed||self.ladder.picked!=previous{
+                    self.source=self.ladder.picked.as_ref().and_then(|p|p.line);
+                    self.signal=None;self.record();
+                }
             }
             else{
                 ui.heading("Открыть CIOPRG.LST");
                 if ui.button("Открыть файл…").clicked(){self.pick();}
             }
         });
+        if let Some(action)=action{self.action(action);}
+        if let Some(editor)=&mut self.editor{if let Some(doc)=&mut self.document{if editor.show(&ctx,doc){self.editor=None;}}}
         if self.show_library{
             egui::Window::new("Библиотека инструкций").open(&mut self.show_library).default_size([560.0,420.0]).show(&ctx,|ui|{
+                ui.add(egui::TextEdit::singleline(&mut self.library_query).hint_text("Мнемоника / описание").desired_width(f32::INFINITY));
+                let q=self.library_query.trim().to_lowercase();
                 egui::ScrollArea::vertical().show(ui,|ui|{
-                    for i in cioprg_ladder::instr::all(){
+                    for i in cioprg_ladder::instr::all().iter().filter(|i|q.is_empty()||format!("{} {} {}",i.op,i.title,i.title_en).to_lowercase().contains(&q)){
                         egui::CollapsingHeader::new(format!("{} — {}",i.op,i.title)).show(ui,|ui|{
-                            ui.monospace(i.format);ui.label(i.func);ui.small(i.source);
+                            ui.monospace(i.format);ui.label(i.func);for p in i.params{ui.label(format!("{} · {:?} · {}",p.name,p.role,p.types));}for n in i.notes{ui.label(*n);}ui.small(i.source);
                         });
                     }
                 });

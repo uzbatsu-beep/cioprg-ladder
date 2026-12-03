@@ -1,4 +1,5 @@
-use cioprg_ladder::{model::{Out, Program, Rung}, search, signals::Index};
+use cioprg_ladder::{model::{Out, Program, Rung}, search, signals::Index, names::Names, notes::Notes};
+use crate::engineering::{self,Target};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,6 +13,10 @@ pub struct Document {
     pub index: Index,
     pub rows: Vec<Vec<(Network, String)>>,
     pub geometry: crate::ladder::Cache,
+    pub names:Names,
+    pub notes:Notes,
+    pub notes_error:Option<String>,
+    pub name_errors:Vec<String>,
 }
 impl Document {
     pub fn open(path: &Path) -> std::io::Result<Self> {
@@ -27,7 +32,9 @@ impl Document {
             }).collect()
         }).collect();
         let geometry = crate::ladder::Cache::new(&program);
-        Ok(Self {path: path.to_owned(), program, index, rows, geometry})
+        let (names,name_errors)=engineering::auto_names(path);
+        let (notes,notes_error)=engineering::note_read(path);
+        Ok(Self {path: path.to_owned(), program, index, rows, geometry,names,notes,notes_error,name_errors})
     }
     pub fn first(&self) -> Option<Network> {
         self.rows.iter().find_map(|r| r.first().map(|v| v.0))
@@ -40,7 +47,48 @@ impl Document {
             .map(|offset| Network {section: h.section, offset})
     }
     pub fn search(&self, query: &str) -> Vec<search::Hit> {
-        search::run(&self.program, &self.index, query)
+        engineering::extra_search(self,query).unwrap_or_else(||search::run(&self.program, &self.index, query))
+    }
+    pub fn binding(&self,key:Network)->Option<String>{
+        let r=self.rung(key)?;
+        Some(format!("{}\n{}\n{}",self.program.sections[key.section].title,r.line,r.text()))
+    }
+    pub fn bound_note(&self,key:Network)->Option<&str>{
+        self.notes.network_for(key.section,self.rung(key)?.index,&self.binding(key)?)
+    }
+    pub fn stored_note(&self,target:&Target)->Option<&str>{
+        match target{
+            Target::Network(k)=>self.notes.network(k.section,self.rung(*k)?.index),
+            Target::Signal(a)=>self.notes.signal(a),
+        }
+    }
+    pub fn target_title(&self,target:&Target)->String{
+        match target{Target::Network(k)=>self.rung(*k).map_or_else(||"Сеть недоступна".into(),|r|format!("{} · сеть {} · LST {}",self.program.sections[k.section].title,r.index,r.line)),
+            Target::Signal(a)=>format!("Сигнал {a}")}
+    }
+    pub fn save_note(&mut self,target:&Target,text:&str,confirm_binding:bool,confirm_delete:bool)->std::io::Result<()>{
+        use std::io::{Error,ErrorKind};
+        if self.notes_error.is_some(){return Err(Error::new(ErrorKind::PermissionDenied,"Запись комментариев заблокирована"));}
+        if text.contains('\0'){return Err(Error::new(ErrorKind::InvalidInput,"Нулевой символ не допускается"));}
+        if text.trim().is_empty()&&self.stored_note(target).is_some()&&!confirm_delete{return Err(Error::new(ErrorKind::InvalidInput,"Подтвердите удаление"));}
+        let mut next=self.notes.clone();
+        match target{
+            Target::Network(k)=>{
+                let r=self.rung(*k).ok_or_else(||Error::new(ErrorKind::NotFound,"Сеть отсутствует"))?;
+                let binding=self.binding(*k).unwrap();
+                if self.stored_note(target).is_some()&&self.bound_note(*k).is_none()&&!confirm_binding{return Err(Error::new(ErrorKind::InvalidInput,"Подтвердите привязку"));}
+                next.set_bound_network(k.section,r.index,&binding,text);
+            }
+            Target::Signal(a)=>{
+                if self.index.get(a).is_none(){return Err(Error::new(ErrorKind::InvalidInput,"Адрес отсутствует в индексе"));}
+                next.set_signal(a,text);
+            }
+        }
+        next.save(&Notes::path_for(&self.path))?;
+        self.notes=next;Ok(())
+    }
+    pub fn import_names(&mut self,path:&Path)->std::io::Result<usize>{
+        let n=engineering::load_names(path,4)?;let len=n.len();self.names.merge(&n);Ok(len)
     }
     pub fn file_name(&self) -> String {
         self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().into_owned()
@@ -77,5 +125,36 @@ mod tests {
     #[test]
     fn nonexistent_file_is_an_error() {
         assert!(Document::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("missing-fixture.lst")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod engineering_tests{
+    use super::*;
+    #[test]
+    fn notes_binding_names_search_and_conflict(){
+        let dir=std::env::temp_dir().join(format!("ladder-next-doc-{}",std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path=dir.join("test.lst");
+        let raw="/CIOPRG YAS\n//NAME TEST\nPART 1\nSTR #10010\nOUT #20010\nEND\n";
+        std::fs::write(&path,raw).unwrap();
+        std::fs::write(path.with_extension("nam"),"///20010\nSTART,Пуск робота\n").unwrap();
+        std::fs::write(Notes::path_for(&path),"net\t0:1\told\n").unwrap();
+        let mut doc=Document::open(&path).unwrap();
+        let target=Target::Network(doc.first().unwrap());
+        assert!(doc.bound_note(doc.first().unwrap()).is_none());
+        assert!(doc.save_note(&target,"Новый\nкомментарий",false,false).is_err());
+        doc.save_note(&target,"Новый\nкомментарий",true,false).unwrap();
+        assert_eq!(doc.search("name:пуск").len(),1);
+        assert_eq!(doc.search("note:комментарий").len(),1);
+        assert!(doc.save_note(&target,"",false,false).is_err());
+        let before=doc.stored_note(&target).unwrap().to_string();
+        std::fs::write(Notes::path_for(&path),"external").unwrap();
+        assert!(doc.save_note(&target,"change",false,false).is_err());
+        assert_eq!(doc.stored_note(&target),Some(before.as_str()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(),raw);
+        let reopened=Document::open(&path).unwrap();
+        assert!(reopened.notes_error.is_some());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -82,3 +82,5 @@ MIT. Оригинальный проект: [martyrartem-ai/cioprg-ladder](https
 ## GUI-NEXT (экспериментальная сборка)
 
 Отдельный пакет `gui-next/` на egui/eframe 0.38, Glow-first. `ladder-next.exe` — новый интерфейс для поэтапной приёмки; `ladder-gui.exe` остаётся штатным просмотрщиком. См. [GUI-NEXT.md](GUI-NEXT.md). Не считать экспериментальный GUI функционально эквивалентным Win32 до GUI-NEXT.D.
+
+GUI-NEXT.C: инженерные комментарии и импорт имён, поиск name:/note:, Cross Reference и история переходов, экспорт CSV/HTML/SVG. Экспорт не заменяет существующие файлы; исходный CIOPRG.LST только читается. Ручная приёмка и полный паритет в D.
