@@ -10,7 +10,7 @@
 | UI-NOTES.01 | NC-01–NC-05: инженерные комментарии | PR #7 merged, CI PASS; NC-QA не завершена |
 | STAB-01C | Семантика: типизированные адреса, роли, инструкции и диапазоны | PR #8/#9 merged, CI PASS; совместимость требует эталонов |
 | STAB-01D | Единый поиск CLI/GUI/HTML | PR #10 merged, CI PASS; ES-QA не подтверждена |
-| UI-THEME.01 | Classic Light, Graphite Dark, System; палитры, Win32, сохранение | PR #11, 0.15.9 |
+| UI-THEME.01 | Classic Light, Graphite Dark, System; палитры, Win32, сохранение | PR #11 merged; TH 6/6 PASS |
 | STAB-01E | Надёжные имена, комментарии, миграция данных | Запланировано |
 | STAB-01F | Комплексная приёмка на реальных CIOPRG | Запланировано |
 
@@ -30,3 +30,16 @@
 ## Регламент публикации
 
 Windows Preview автоматически для каждого PR/merge. Публичный GitHub Release только по отдельному запросу владельца, не автоматически после приёмки.
+
+## GUI-NEXT — согласовано 2026-12-03
+
+GN-01–GN-06 и дополнения: см. [GUI-NEXT.md](GUI-NEXT.md).
+
+| Этап | Цель | Статус |
+|---|---|---|
+| GUI-NEXT.A | Foundation & Workspace | PR #12, 0.16.0-alpha.1 |
+| GUI-NEXT.B | Ladder Rendering Engine | Запланирован |
+| GUI-NEXT.C | Engineering Workspace, включая STAB-01E | Запланирован |
+| GUI-NEXT.D | Migration Acceptance и STAB-01F | Запланирован |
+
+Переход не закрывает предыдущие открытые матрицы WB/TB/NC/ES; они включаются в проверку паритета.

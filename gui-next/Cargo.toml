@@ -1,0 +1,17 @@
+[package]
+name = "ladder-next"
+version = "0.16.0-alpha.1"
+edition = "2021"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+
+[dependencies]
+cioprg-ladder = { path = ".." }
+eframe = { version = "=0.38.0", default-features = false, features = ["glow", "default_fonts", "system_fonts"] }
+egui_extras = { version = "=0.38.0", default-features = false }
+rfd = { version = "=0.18.0", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = false

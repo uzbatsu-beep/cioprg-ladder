@@ -22,3 +22,7 @@
 .idea/
 *.swp
 *.user
+
+/gui-next/target/
+/target-next/
+/next-package/
