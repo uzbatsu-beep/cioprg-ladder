@@ -82,7 +82,38 @@ impl Cache {
         first.min(last)..last
     }
     fn total(&self)->f32{self.starts.last().copied().unwrap_or(0.0)}
+    pub fn audit(&self,p:&Program)->GeometryAudit{
+        let mut a=GeometryAudit{networks:self.entries.len(),..Default::default()};
+        if self.starts.len()!=self.entries.len()+1||self.starts.windows(2).any(|v|!v[0].is_finite()||!v[1].is_finite()||v[1]<=v[0]){a.invalid+=1;}
+        for (n,entry) in self.entries.iter().enumerate(){
+            let g=&entry.geometry;
+            let Some(r)=p.sections.get(entry.key.section).and_then(|s|s.rungs.get(entry.key.offset))else{a.invalid+=1;continue};
+            if !g.width.is_finite()||!g.height.is_finite()||g.width<=0.0||g.height<=0.0{a.invalid+=1;}
+            let mut expected_contacts=Vec::new();
+            if let Some(c)=&r.cond{c.contacts(&mut expected_contacts);}
+            let contacts=g.raw.prims.iter().filter(|v|matches!(v,Prim::Contact{..})).count();
+            let outputs=g.raw.prims.iter().filter(|v|matches!(v,Prim::Coil{..}|Prim::Box{..})).count();
+            if contacts!=expected_contacts.len()||outputs!=r.outputs().count(){a.invalid+=1;}
+            a.primitives+=g.raw.prims.len();
+            for (i,prim) in g.raw.prims.iter().enumerate(){
+                let points=match prim{
+                    Prim::Wire{x1,y1,x2,y2}=>[(*x1,*y1),(*x2,*y2)],
+                    Prim::Rail{x,y1,y2}=>[(*x,*y1),(*x,*y2)],
+                    Prim::Contact{x,y,..}=>[(*x,*y),(*x+CONTACT as f64,*y)],
+                    Prim::Coil{x,y,..}=>[(*x,*y),(*x+COIL as f64,*y)],
+                    Prim::Box{x,y,w,..}=>[(*x,*y),(*x+*w,*y)],
+                };
+                if points.iter().any(|(x,y)|!x.is_finite()||!y.is_finite()||g.x(*x)<-0.01||g.x(*x)>g.width+0.01||*y< -0.51||*y>g.raw.rows-0.49){a.invalid+=1;}
+                if matches!(prim,Prim::Contact{..}|Prim::Coil{..}|Prim::Box{..})&&primitive_line(r,&g.raw.prims,i,None).is_none(){a.ambiguous+=1;}
+            }
+            if let Some(&start)=self.starts.get(n){a.max_visible=a.max_visible.max(self.visible(start,start+600.0).len());}
+        }
+        a
+    }
+
 }
+#[derive(Default)]
+pub struct GeometryAudit{pub networks:usize,pub primitives:usize,pub invalid:usize,pub ambiguous:usize,pub max_visible:usize}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub network: Network,
@@ -129,6 +160,8 @@ impl View {
         }
     }
     fn change_zoom(&mut self,v:f32){self.zoom=v.clamp(0.4,2.5);self.jump=true;}
+    pub fn zoom_by(&mut self,delta:f32){self.change_zoom(self.zoom+delta);}
+    pub fn zoom_reset(&mut self){self.change_zoom(1.0);}
     pub fn show(&mut self,ui:&mut egui::Ui,doc:&Document,selected:&mut Option<Network>,settings:Settings,action:&mut Option<Action>)->bool{
         let previous=*selected;
         ui.horizontal(|ui|{
@@ -142,6 +175,10 @@ impl View {
             });
         });
         ui.separator();
+        if ui.rect_contains_pointer(ui.available_rect_before_wrap()){
+            let delta=ui.ctx().input(|i|if i.modifiers.ctrl{i.raw_scroll_delta.y}else{0.0});
+            if delta!=0.0{self.zoom_by(delta.signum()*0.1);}
+        }
         let cache=&doc.geometry;
         if cache.entries.is_empty(){ui.weak("Нет сетей Ladder");return false;}
         let chosen=(*selected).and_then(|k|cache.position(k)).unwrap_or(0);

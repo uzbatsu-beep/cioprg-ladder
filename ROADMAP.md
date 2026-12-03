@@ -11,8 +11,8 @@
 | STAB-01C | Семантика: типизированные адреса, роли, инструкции и диапазоны | PR #8/#9 merged, CI PASS; совместимость требует эталонов |
 | STAB-01D | Единый поиск CLI/GUI/HTML | PR #10 merged, CI PASS; ES-QA не подтверждена |
 | UI-THEME.01 | Classic Light, Graphite Dark, System; палитры, Win32, сохранение | PR #11 merged; TH 6/6 PASS |
-| STAB-01E | Надёжные имена, комментарии, миграция данных | Запланировано |
-| STAB-01F | Комплексная приёмка на реальных CIOPRG | Запланировано |
+| STAB-01E | Надёжные имена, комментарии, миграция данных | C/D реализованы частично; D-04 и ограничения |
+| STAB-01F | Комплексная приёмка на реальных CIOPRG | D-06, локальный отчёт; реальные файлы не проверены |
 
 ## PR #1 — утверждённые решения
 
@@ -39,7 +39,7 @@ GN-01–GN-06 и дополнения: см. [GUI-NEXT.md](GUI-NEXT.md).
 |---|---|---|
 | GUI-NEXT.A | Foundation & Workspace | PR #12 merged, CI PASS; ручная A+B приёмка |
 | GUI-NEXT.B | Ladder Rendering Engine | PR #13 merged, CI PASS; ручная приёмка |
-| GUI-NEXT.C | Engineering Workspace, включая STAB-01E | PR #14, 0.16.0-alpha.3 |
-| GUI-NEXT.D | Migration Acceptance и STAB-01F | Запланирован |
+| GUI-NEXT.C | Engineering Workspace, включая STAB-01E | PR #14 merged, CI PASS; ручная C приёмка |
+| GUI-NEXT.D | Migration Acceptance и STAB-01F | PR #15, 0.16.0-rc.1; cutover после D-08 |
 
 Переход не закрывает предыдущие открытые матрицы WB/TB/NC/ES; они включаются в проверку паритета.
