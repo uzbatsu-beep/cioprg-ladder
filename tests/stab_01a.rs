@@ -5,9 +5,34 @@ fn listing(body: &str) -> String { format!("/CIOPRG YAS\n//NAME TEST\nPART 1\n{}
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
-        let p = std::env::temp_dir().join(format!("cioprg-stab-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        fs::create_dir(&p).unwrap(); Self(p)
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock before epoch").as_nanos();
+        let prefix = format!("cioprg-stab-{}-{}", std::process::id(), stamp);
+        loop {
+            let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let p = std::env::temp_dir().join(format!("{prefix}-{id}"));
+            match fs::create_dir(&p) {
+                Ok(()) => return Self(p),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create test directory {}: {e}", p.display()),
+            }
+        }
     }
+}
+#[test]
+fn concurrent_temp_dirs_are_isolated() {
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
+    let handles: Vec<_> = (0..16).map(|_| {
+        let barrier = barrier.clone();
+        thread::spawn(move || {
+            barrier.wait();
+            Temp::new()
+        })
+    }).collect();
+    let dirs: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    let unique: std::collections::HashSet<_> = dirs.iter().map(|d| &d.0).collect();
+    assert_eq!(unique.len(), dirs.len());
+    assert!(dirs.iter().all(|d| d.0.is_dir()));
 }
 impl Drop for Temp { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 fn cli(args: &[&str]) -> i32 {

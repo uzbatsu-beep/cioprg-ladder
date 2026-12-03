@@ -74,3 +74,7 @@ Run 47036317357 — FAIL на Debug tests (E0609 и недостижимые о�
 - TB-05: поиск, вкладки, масштаб, Ctrl+M/Ctrl+Shift+M работают как прежде.
 
 Автотест toolbar_tests::library_icon_and_search_do_not_overlap. Ручная приёмка и WB-QA ещё не подтверждены.
+
+## CI-FIX.01 — коллизия временных каталогов
+
+Run 47046829657 после merge PR #5: FAIL, export_protection, тестовый helper Temp::new, Windows error 183 AlreadyExists. Имя PID + время не гарантирует уникальность параллельных вызовов. Исправление: атомарный sequence, create_dir и повтор только при AlreadyExists; чужие каталоги не удаляются. Регрессия concurrent_temp_dirs_are_isolated (16 потоков). Проверки защиты исходника и hardlink не ослаблены. Удалён мёртвый GUI-код из 30 предупреждений. Требуются повторный Debug/Release CI и ручные TB/WB-QA; публичный релиз не требуется.
