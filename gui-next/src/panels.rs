@@ -1,5 +1,5 @@
-use crate::{document::{Document, Network, source_rows}, theme};
-use cioprg_ladder::{search::Hit, theme::Settings};
+use crate::{document::{Document, Network, source_rows}, ladder::Selection};
+use cioprg_ladder::search::Hit;
 use eframe::egui::{self, RichText, ScrollArea};
 use egui_extras::{Column, TableBuilder};
 
@@ -28,7 +28,7 @@ pub fn navigator(ui:&mut egui::Ui, doc:&Document, filter:&str, selected:&mut Opt
         }
     });
 }
-pub fn inspector(ui:&mut egui::Ui, doc:&Document, selected:Option<Network>) {
+pub fn inspector(ui:&mut egui::Ui, doc:&Document, selected:Option<Network>, picked:Option<&Selection>) {
     ui.strong("ИНСПЕКТОР");
     ui.separator();
     ScrollArea::vertical().id_salt("inspector").show(ui,|ui|{
@@ -39,28 +39,29 @@ pub fn inspector(ui:&mut egui::Ui, doc:&Document, selected:Option<Network>) {
             ui.label(format!("Выход: {}",rung.out.op()));
             ui.separator();
         }
+        if let Some(p)=picked.filter(|p|Some(p.network)==selected){
+            if let Some(op)=&p.op{
+                ui.strong(op);
+                if let Some(info)=cioprg_ladder::instr::info(op){
+                    ui.label(info.title);
+                    if let Some(param)=p.parameter.and_then(|n|info.params.get(n)){
+                        ui.label(format!("{}: {}",param.name,param.types));
+                    }
+                }
+            }
+            if let Some(addr)=&p.address{
+                ui.separator();ui.monospace(addr);
+                if let Some(s)=doc.index.get(addr){
+                    ui.label(format!("Чтений: {} · записей: {}",s.reads(),s.writes()));
+                }else{ui.weak("Нет подтверждённых ссылок в индексе");}
+            }
+            ui.separator();
+        }
         ui.label(format!("Сигналов: {}",doc.index.len()));
         if doc.warning_count()!=0 {
             ui.colored_label(egui::Color32::from_rgb(220,155,35),"Анализ содержит предупреждения");
             for warning in doc.program.warnings.iter().chain(doc.index.warnings.iter()) {
                 ui.label(warning);
-            }
-        }
-    });
-}
-pub fn workspace(ui:&mut egui::Ui,doc:&Document,selected:Option<Network>,settings:Settings) {
-    ui.horizontal(|ui|{
-        if let Some((key,rung))=selected.and_then(|k|doc.rung(k).map(|r|(k,r))){
-            ui.strong(format!("{} · сеть {} · LST: {}",doc.program.sections[key.section].title,rung.index,rung.line));
-        }
-    });
-    ui.separator();
-    ui.label("GUI-NEXT.A · исходные мнемоники");
-    ui.small("Векторный Ladder, Лента/Фокус и масштабирование — этап B.");
-    ScrollArea::both().id_salt("workspace").show(ui,|ui|{
-        if let Some(rung)=selected.and_then(|k|doc.rung(k)){
-            for row in source_rows(rung){
-                ui.label(RichText::new(format!("{:>5}  {}",row.line,row.raw)).monospace().color(theme::color(theme::colors(settings).text)));
             }
         }
     });

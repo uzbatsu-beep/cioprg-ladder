@@ -37,8 +37,8 @@ GN-01–GN-06 и дополнения: см. [GUI-NEXT.md](GUI-NEXT.md).
 
 | Этап | Цель | Статус |
 |---|---|---|
-| GUI-NEXT.A | Foundation & Workspace | PR #12, 0.16.0-alpha.1 |
-| GUI-NEXT.B | Ladder Rendering Engine | Запланирован |
+| GUI-NEXT.A | Foundation & Workspace | PR #12 merged, CI PASS; ручная A+B приёмка |
+| GUI-NEXT.B | Ladder Rendering Engine | PR #13, 0.16.0-alpha.2 |
 | GUI-NEXT.C | Engineering Workspace, включая STAB-01E | Запланирован |
 | GUI-NEXT.D | Migration Acceptance и STAB-01F | Запланирован |
 
