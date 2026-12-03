@@ -55,7 +55,6 @@ mod app {
     const WM_MBUTTONDOWN: u32 = 0x0207;
     const WM_MBUTTONUP: u32 = 0x0208;
     const SPLIT_GRAB: i32 = 4;
-    const WM_GETMINMAXINFO: u32 = 0x0024;
 
     const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
     const WS_VISIBLE: u32 = 0x1000_0000;
@@ -70,7 +69,6 @@ mod app {
     const ES_LEFT: u32 = 0x0000;
     const ES_AUTOHSCROLL: u32 = 0x0080;
     const LBS_NOTIFY: u32 = 0x0001;
-    const LBS_SORT: u32 = 0x0002;
     const LBS_NOINTEGRALHEIGHT: u32 = 0x0100;
     const LBS_DISABLENOSCROLL: u32 = 0x1000;
 
@@ -100,7 +98,6 @@ mod app {
     const COL_WIRE: u32 = 0x0027_2F36;
     const COL_NC: u32 = 0x001C_1CB9;
     const COL_BOX: u32 = 0x00AA_4D00; // рамка блока
-    const COL_MATCH: u32 = 0x00A6_E7FD;
 
     const CMD_OPEN: usize = 1001;
     const CMD_RELOAD: usize = 1002;
@@ -412,13 +409,9 @@ mod app {
         fn FillRect(hdc: Hdc, rect: *const Rect, brush: Hbrush) -> i32;
         fn FrameRect(hdc: Hdc, rect: *const Rect, brush: Hbrush) -> i32;
         fn SetFocus(hwnd: Hwnd) -> Hwnd;
-        fn GetFocus() -> Hwnd;
-        fn ShowScrollBar(hwnd: Hwnd, bar: i32, show: i32) -> i32;
         fn IsWindow(hwnd: Hwnd) -> i32;
         fn EnableWindow(hwnd: Hwnd, enable: i32) -> i32;
         fn DestroyWindow(hwnd: Hwnd) -> i32;
-        fn SetScrollInfo(hwnd: Hwnd, bar: i32, info: *const ScrollInfo, redraw: i32) -> i32;
-        fn GetScrollInfo(hwnd: Hwnd, bar: i32, info: *mut ScrollInfo) -> i32;
     }
 
     #[link(name = "kernel32")]
@@ -461,9 +454,7 @@ mod app {
         fn GetTextExtentPoint32W(hdc: Hdc, text: *const u16, len: i32, size: *mut Size) -> i32;
         fn MoveToEx(hdc: Hdc, x: i32, y: i32, old: *mut Point) -> i32;
         fn LineTo(hdc: Hdc, x: i32, y: i32) -> i32;
-        fn Rectangle(hdc: Hdc, l: i32, t: i32, r: i32, b: i32) -> i32;
         fn RoundRect(hdc: Hdc, l: i32, t: i32, r: i32, b: i32, ew: i32, eh: i32) -> i32;
-        fn SetBkColor(hdc: Hdc, color: u32) -> u32;
         fn GetStockObject(index: i32) -> *mut c_void;
         fn SaveDC(hdc: Hdc) -> i32;
         fn RestoreDC(hdc: Hdc, saved: i32) -> i32;
@@ -476,28 +467,7 @@ mod app {
         cy: i32,
     }
 
-    #[repr(C)]
-    struct ScrollInfo {
-        cb_size: u32,
-        f_mask: u32,
-        n_min: i32,
-        n_max: i32,
-        n_page: u32,
-        n_pos: i32,
-        n_track_pos: i32,
-    }
-
-    const SB_VERT: i32 = 1;
-    const SIF_ALL: u32 = 0x17;
-    const SIF_PAGE: u32 = 0x2;
-    const SIF_RANGE: u32 = 0x1;
-    const SIF_POS: u32 = 0x4;
     const WM_VSCROLL: u32 = 0x0115;
-    const SB_THUMBTRACK: usize = 5;
-    const SB_LINEUP: usize = 0;
-    const SB_LINEDOWN: usize = 1;
-    const SB_PAGEUP: usize = 2;
-    const SB_PAGEDOWN: usize = 3;
     const DEFAULT_CHARSET: u32 = 1;
     const FW_NORMAL: i32 = 400;
     const FW_BOLD: i32 = 700;
@@ -508,27 +478,17 @@ mod app {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    fn wide_path(p: &Path) -> Vec<u16> {
-        p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
-    }
-
     // ----------------------------------------------------------------- app
 
     struct RungEntry {
         section: usize,
         index: usize,
-        line: usize,
-        out_op: String,
-        out_addr: String,
     }
 
     struct App {
         hwnd: Hwnd,
         edit: Hwnd,
         list: Hwnd,
-        btn_find: Hwnd,
-        btn_prev: Hwnd,
-        btn_next: Hwnd,
         program: Option<Program>,
         index: Option<Index>,
         entries: Vec<RungEntry>,
@@ -808,9 +768,6 @@ mod app {
                 entries.push(RungEntry {
                     section,
                     index: rung.index,
-                    line: rung.line,
-                    out_op: rung.out.op().to_string(),
-                    out_addr: rung_summary(rung),
                 });
                 items.push((
                     format!(
@@ -1049,7 +1006,6 @@ mod app {
         font: GdiOwned,
         font_bold: GdiOwned,
         old_bk: i32,
-        scale: f64,
     }
 
     impl Gfx {
@@ -1070,7 +1026,6 @@ mod app {
                 font: GdiOwned(font),
                 font_bold: GdiOwned(font_bold),
                 old_bk,
-                scale,
             }
         }
 
@@ -1307,120 +1262,6 @@ mod app {
 
     // ------------------------------------------------------------ info
 
-    unsafe fn draw_info(g: &Gfx, app: &App, area: Rect) {
-        g.fill(area, COL_PANEL);
-        g.frame(area, COL_LINE);
-        let mut y = area.top + 10;
-        let x = area.left + 12;
-        let w = area.w() - 24;
-
-        let Some(program) = &app.program else {
-            g.text(x, y, "Файл не открыт", COL_TEXT, true);
-            return;
-        };
-        let Some((sec, idx)) = app.current() else { return };
-        let Some(rung) = app
-            .program
-            .as_ref()
-            .and_then(|p| p.sections.get(sec))
-            .and_then(|s| s.rungs.iter().find(|r| r.index == idx))
-        else {
-            return;
-        };
-
-        let prim = app.sel_prim.and_then(|i| {
-            let lay = layout_rung(rung);
-            lay.prims.get(i).cloned()
-        });
-
-        match prim {
-            Some(Prim::Contact { label, negated, .. }) => {
-                g.text(x, y, "КОНТАКТ", COL_DIM, true);
-                y += 20;
-                g.text(x, y, &format!("{} {}", if negated { "НЗ" } else { "НО" }, label), COL_TEXT, true);
-                y += 24;
-                y = draw_paragraph(g, x, y, w, &wrap(&contact_info(app, &label, negated), 46), COL_TEXT);
-            }
-            Some(Prim::Coil { label, negated, .. }) => {
-                g.text(x, y, "КАТУШКА", COL_DIM, true);
-                y += 20;
-                g.text(x, y, &format!("{} {}", if negated { "OUT-NOT" } else { "OUT" }, label), COL_TEXT, true);
-                y += 24;
-                y = draw_paragraph(g, x, y, w, &wrap(&coil_info(app, &label), 46), COL_TEXT);
-            }
-            Some(Prim::Box { title, detail, .. }) => {
-                g.text(x, y, "ФУНКЦИОНАЛЬНЫЙ БЛОК", COL_DIM, true);
-                y += 20;
-                g.text(x, y, &format!("{} {}", title, detail), COL_TEXT, true);
-                y += 22;
-                if let Some(info) = instr::info(&title) {
-                    y = draw_paragraph(g, x, y, w, &wrap(&format!("{} · {}", info.category.ru(), info.format), 46), COL_DIM);
-                    y += 6;
-                    y = draw_paragraph(g, x, y, w, &wrap(info.func, 46), COL_TEXT);
-                    y += 8;
-                    g.text(x, y, "Параметры:", COL_DIM, true);
-                    y += 18;
-                    for p in info.params {
-                        let role = match p.role {
-                            Role::Read => "чтение",
-                            Role::Write => "запись",
-                            Role::ReadWrite => "чтение/запись",
-                        };
-                        y = draw_paragraph(
-                            g,
-                            x,
-                            y,
-                            w,
-                            &wrap(&format!("• {} — {} ({})", p.name, role, p.types), 46),
-                            COL_TEXT,
-                        );
-                    }
-                    y += 6;
-                    y = draw_paragraph(g, x, y, w, &wrap(info.source, 46), COL_DIM);
-                } else {
-                    y = draw_paragraph(g, x, y, w, &wrap("Описание этой инструкции отсутствует в базе.", 46), COL_TEXT);
-                }
-            }
-            _ => {
-                g.text(x, y, "СТРОКА", COL_DIM, true);
-                y += 20;
-                let title = format!("{} · строка {}", program.sections[sec].title, idx);
-                g.text(x, y, &title, COL_TEXT, true);
-                y += 22;
-                let text = format!(
-                    "Строка .LST: {}\nИнструкций: {}\nВыход: {}",
-                    rung.line,
-                    rung.instrs.len(),
-                    rung.out.op()
-                );
-                y = draw_paragraph(g, x, y, w, &wrap(&text, 46), COL_TEXT);
-                y += 8;
-                if let Some(st) = app.index.as_ref().and_then(|i| match &rung.out {
-                    Out::Coil { bit, .. } => i.get(&bit.addr),
-                    Out::Func { args, .. } => args.last().and_then(|a| i.get(a)),
-                }) {
-                    let s = format!(
-                        "Сигнал {}: чтений {}, записей {}, строк {}",
-                        st.addr,
-                        st.reads(),
-                        st.writes(),
-                        st.rungs().len()
-                    );
-                    y = draw_paragraph(g, x, y, w, &wrap(&s, 46), COL_TEXT);
-                }
-                g.text(x, y + 6, "Выберите элемент схемы", COL_DIM, false);
-            }
-        }
-
-        if !app.hits.is_empty() {
-            let s = match app.hit_pos {
-                Some(p) => format!("Поиск: {} из {}", p + 1, app.hits.len()),
-                None => format!("Поиск: {} совпадений", app.hits.len()),
-            };
-            g.text(x, area.bottom - 24, &s, COL_ACCENT, true);
-        }
-    }
-
     fn contact_info(app: &App, label: &str, negated: bool) -> String {
         let addr = label.trim_start_matches('#');
         let mut text = String::new();
@@ -1562,28 +1403,6 @@ mod app {
         draw_info_new(&g, app, info_area);
         draw_bottom(&g, app, mnemonic_area);
 
-    }
-
-    unsafe fn draw_mnemonics(g: &Gfx, app: &App, area: Rect) {
-        g.fill(area, COL_PANEL);
-        g.frame(area, COL_LINE);
-        g.text(area.left + 12, area.top + 8, "МНЕМОНИКИ", COL_DIM, true);
-        let Some(rung) = app.rung() else { return };
-        let mut y = area.top + 30;
-        for (i, instr) in rung.instrs.iter().enumerate() {
-            if y + 16 > area.bottom {
-                break;
-            }
-            let selected = app
-                .sel_prim
-                .and_then(|_| None::<usize>)
-                .map(|v| v == i)
-                .unwrap_or(false);
-            let color = if selected { COL_ACCENT } else { COL_TEXT };
-            g.text(area.left + 16, y, &format!("{:>3}  {}", i + 1, instr.raw), color, selected);
-            y += 17;
-        }
-        let _ = area;
     }
 
     // --------------------------------------------------------- interaction
@@ -3427,9 +3246,6 @@ mod app {
                 hwnd: null_mut(),
                 edit: null_mut(),
                 list: null_mut(),
-                btn_find: null_mut(),
-                btn_prev: null_mut(),
-                btn_next: null_mut(),
                 program: None,
                 index: None,
                 entries: Vec::new(),
