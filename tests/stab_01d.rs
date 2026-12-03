@@ -55,7 +55,9 @@ fn html_exports_canonical_keys_for_all_address_modes() {
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
     assert!(index.warnings.is_empty(), "{:?}", index.warnings);
     let page = html::render(&p, "canonical.lst");
-    let cards: Vec<_> = page.lines().filter(|line| line.starts_with("<article class=\"rung\"")).collect();
+    // data-text may contain newlines; inspect complete opening tags, not lines.
+    let cards: Vec<_> = page.split("<article class=\"rung\"").skip(1)
+        .map(|part| part.split_once('>').unwrap().0).collect();
     assert_eq!(cards.len(), 2);
     for (query, attr, key) in [
         ("addr:#00100", "data-addr", "00100"),
@@ -73,7 +75,7 @@ fn html_exports_canonical_keys_for_all_address_modes() {
             .iter().map(|hit| hit.rung).collect();
         let prefix = format!("{attr}=\"");
         let actual: std::collections::BTreeSet<_> = cards.iter().enumerate()
-            .filter(|(_, card)| card.split_once(&prefix).unwrap().1
+            .filter(|(_, card)| card.split_once(prefix.as_str()).unwrap().1
                 .split_once('"').unwrap().0.split_whitespace().any(|v| v == key))
             .map(|(n, _)| n + 1).collect();
         assert_eq!(actual, expected, "{query}: {cards:?}");
