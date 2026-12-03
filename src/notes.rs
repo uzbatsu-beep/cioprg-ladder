@@ -109,15 +109,7 @@ impl Notes {
 }
 
 fn normalize(addr: &str) -> String {
-    let t = addr.trim().trim_start_matches('#');
-    let up = t.to_ascii_uppercase();
-    if let Some(rest) = up.strip_prefix('M') {
-        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-            let n: u64 = rest.parse().unwrap_or(0);
-            return format!("M{}", n);
-        }
-    }
-    t.to_string()
+    crate::signals::normalize(addr)
 }
 
 #[cfg(test)]

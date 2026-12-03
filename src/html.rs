@@ -208,7 +208,7 @@ pub fn render(p: &Program, file: &str) -> String {
          <h1>{}</h1><div class=\"sub\">{} · {} · attr {} · key {} · {} цепей · {} инструкций</div></div></div>",
         esc(name),
         esc(file),
-        if p.header.cioap.is_empty() { "CIOAP" } else { p.header.cioap.as_str() },
+        esc(if p.header.cioap.is_empty() { "CIOAP" } else { p.header.cioap.as_str() }),
         esc(&p.header.attr),
         esc(&p.header.key),
         p.rung_count(),
@@ -259,17 +259,19 @@ pub fn render(p: &Program, file: &str) -> String {
     h.push_str("</div></aside><main>");
 
     // ---- diagnostics ---------------------------------------------------
-    if !p.warnings.is_empty() {
+    let index = crate::signals::Index::build(p);
+    let diagnostics: Vec<&String> = p.warnings.iter().chain(index.warnings.iter()).collect();
+    if !diagnostics.is_empty() {
         let _ = writeln!(
             h,
-            "<div class=\"warn\"><b>Разбор с замечаниями ({}):</b><ul>",
-            p.warnings.len()
+            "<div class=\"warn\"><b>НЕПОДТВЕРЖДЁННЫЙ АНАЛИЗ — замечания ({}):</b><ul>",
+            diagnostics.len()
         );
-        for w in p.warnings.iter().take(20) {
+        for w in diagnostics.iter().take(20) {
             let _ = writeln!(h, "<li>{}</li>", esc(w));
         }
-        if p.warnings.len() > 20 {
-            let _ = writeln!(h, "<li>… ещё {}</li>", p.warnings.len() - 20);
+        if diagnostics.len() > 20 {
+            let _ = writeln!(h, "<li>… ещё {}</li>", diagnostics.len() - 20);
         }
         h.push_str("</ul></div>");
     }

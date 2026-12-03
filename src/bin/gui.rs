@@ -34,7 +34,7 @@ mod app {
 
     const CLASS_NAME: &str = "CioprgLadderWindow";
     /// Версия сборки — видна в заголовке окна и в «О программе».
-    const APP_VERSION: &str = "0.14.4";
+    const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
     const WM_CREATE: u32 = 0x0001;
     const WM_DESTROY: u32 = 0x0002;
@@ -514,14 +514,13 @@ mod app {
     }
 
     fn load_file(app: &mut App, path: &Path) {
-        let bytes = match std::fs::read(path) {
-            Ok(b) => b,
+        let program = match cioprg_ladder::load(path) {
+            Ok(p) => p,
             Err(e) => {
-                message(app.hwnd, &format!("Не удалось прочитать файл:\n{}\n\n{}", path.display(), e), true);
+                message(app.hwnd, &format!("Не удалось прочитать файл (требуется UTF-8):\n{}\n{}", path.display(), e), true);
                 return;
             }
         };
-        let program = cioprg_ladder::parser::parse(&String::from_utf8_lossy(&bytes));
         let index = Index::build(&program);
 
         let mut entries = Vec::new();
@@ -559,17 +558,21 @@ mod app {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
         let title = format!(
-            "cioprg-ladder {} — {} · {} строк · {} инструкций",
+            "cioprg-ladder {} — {} · {} строк · {} инструкций{}",
             APP_VERSION,
             name,
             program.rung_count(),
-            program.instr_count()
+            program.instr_count(),
+            if program.warnings.is_empty() && index.warnings.is_empty() { "" } else { " · НЕПОЛНЫЙ / НЕПРОВЕРЕННЫЙ АНАЛИЗ" }
         );
         unsafe {
             let t = wide(&title);
             SetWindowTextW(app.hwnd, t.as_ptr());
         }
 
+        let diagnostics: Vec<String> = program.warnings.iter().chain(index.warnings.iter()).cloned().collect();
+        app.hist.clear();
+        app.hist_pos = 0;
         app.program = Some(program);
         app.index = Some(index);
         app.entries = entries;
@@ -613,6 +616,9 @@ mod app {
         }
         unsafe {
             InvalidateRect(app.hwnd, null(), 1);
+        }
+        if !diagnostics.is_empty() {
+            message(app.hwnd, &format!("Результат не подтверждён. Замечаний: {}\n{}", diagnostics.len(), diagnostics.iter().take(20).cloned().collect::<Vec<_>>().join("\n")), true);
         }
     }
 
@@ -1871,8 +1877,8 @@ mod app {
         f_virt: u8,
         key: u16,
         cmd: u16,
-        f_flags: u16,
     }
+    const _: () = assert!(std::mem::size_of::<Accel>() == 6);
 
     const FVIRTKEY: u8 = 1;
     const FCONTROL: u8 = 8;
@@ -2756,7 +2762,19 @@ mod app {
         );
         EnableWindow(owner, 0);
         let mut msg: Msg = std::mem::zeroed();
-        while IsWindow(dlg) != 0 && GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+        while IsWindow(dlg) != 0 {
+            let result = GetMessageW(&mut msg, null_mut(), 0, 0);
+            if result == 0 {
+                DestroyWindow(dlg);
+                PostQuitMessage(msg.wparam as i32);
+                break;
+            }
+            if result == -1 {
+                let code = GetLastError();
+                DestroyWindow(dlg);
+                message(owner, &format!("GetMessageW: ошибка Win32 {}", code), true);
+                break;
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -3165,7 +3183,11 @@ mod app {
                 lpsz_menu_name: null(),
                 lpsz_class_name: class_name.as_ptr(),
             };
-            RegisterClassW(&wc);
+            if RegisterClassW(&wc) == 0 {
+                let code = GetLastError();
+                message(null_mut(), &format!("RegisterClassW: ошибка Win32 {}", code), true);
+                std::process::exit(2);
+            }
 
             let library_only = arguments.iter().any(|a| a == "--library");
             let hwnd = CreateWindowExW(
@@ -3183,7 +3205,9 @@ mod app {
                 app as *mut c_void,
             );
             if hwnd.is_null() {
-                return;
+                let code = GetLastError();
+                message(null_mut(), &format!("CreateWindowExW: ошибка Win32 {}", code), true);
+                std::process::exit(2);
             }
             SetWindowLongPtrW(hwnd, -4, window_proc as isize); // GWLP_WNDPROC
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, app as isize);
@@ -3221,29 +3245,36 @@ mod app {
             }
 
             let accels = [
-                Accel { f_virt: FVIRTKEY | FCONTROL, key: b'O' as u16, cmd: CMD_OPEN as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FCONTROL, key: b'F' as u16, cmd: CMD_FIND as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FCONTROL, key: b'M' as u16, cmd: CMD_NOTE_NET as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FCONTROL | FSHIFT, key: b'M' as u16, cmd: CMD_NOTE_SIG as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FALT, key: 0x25, cmd: CMD_BACK as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FALT, key: 0x27, cmd: CMD_FORWARD as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FCONTROL, key: 0xBB, cmd: CMD_ZOOM_IN as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FCONTROL, key: 0xBD, cmd: CMD_ZOOM_OUT as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FCONTROL, key: b'0' as u16, cmd: CMD_ZOOM_RESET as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY, key: 0x70, cmd: CMD_LIBRARY as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY, key: 0x72, cmd: CMD_NEXT as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY | FSHIFT, key: 0x72, cmd: CMD_PREV as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY, key: 0x73, cmd: CMD_PREV as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY, key: 0x74, cmd: CMD_RELOAD as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY, key: 0x76, cmd: CMD_TAB_MNEM as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY, key: 0x77, cmd: CMD_TAB_SIG as u16, f_flags: 0 },
-                Accel { f_virt: FVIRTKEY, key: 0x78, cmd: CMD_TAB_SRCH as u16, f_flags: 0 },
+                Accel { f_virt: FVIRTKEY | FCONTROL, key: b'O' as u16, cmd: CMD_OPEN as u16 },
+                Accel { f_virt: FVIRTKEY | FCONTROL, key: b'F' as u16, cmd: CMD_FIND as u16 },
+                Accel { f_virt: FVIRTKEY | FCONTROL, key: b'M' as u16, cmd: CMD_NOTE_NET as u16 },
+                Accel { f_virt: FVIRTKEY | FCONTROL | FSHIFT, key: b'M' as u16, cmd: CMD_NOTE_SIG as u16 },
+                Accel { f_virt: FVIRTKEY | FALT, key: 0x25, cmd: CMD_BACK as u16 },
+                Accel { f_virt: FVIRTKEY | FALT, key: 0x27, cmd: CMD_FORWARD as u16 },
+                Accel { f_virt: FVIRTKEY | FCONTROL, key: 0xBB, cmd: CMD_ZOOM_IN as u16 },
+                Accel { f_virt: FVIRTKEY | FCONTROL, key: 0xBD, cmd: CMD_ZOOM_OUT as u16 },
+                Accel { f_virt: FVIRTKEY | FCONTROL, key: b'0' as u16, cmd: CMD_ZOOM_RESET as u16 },
+                Accel { f_virt: FVIRTKEY, key: 0x70, cmd: CMD_LIBRARY as u16 },
+                Accel { f_virt: FVIRTKEY, key: 0x72, cmd: CMD_NEXT as u16 },
+                Accel { f_virt: FVIRTKEY | FSHIFT, key: 0x72, cmd: CMD_PREV as u16 },
+                Accel { f_virt: FVIRTKEY, key: 0x73, cmd: CMD_PREV as u16 },
+                Accel { f_virt: FVIRTKEY, key: 0x74, cmd: CMD_RELOAD as u16 },
+                Accel { f_virt: FVIRTKEY, key: 0x76, cmd: CMD_TAB_MNEM as u16 },
+                Accel { f_virt: FVIRTKEY, key: 0x77, cmd: CMD_TAB_SIG as u16 },
+                Accel { f_virt: FVIRTKEY, key: 0x78, cmd: CMD_TAB_SRCH as u16 },
             ];
             let accel_table = CreateAcceleratorTableW(accels.as_ptr(), accels.len() as i32);
 
             let mut msg: Msg = std::mem::zeroed();
-            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-                if TranslateAcceleratorW(hwnd, accel_table, &msg) == 0 {
+            loop {
+                let result = GetMessageW(&mut msg, null_mut(), 0, 0);
+                if result == 0 { break; }
+                if result == -1 {
+                    let code = GetLastError();
+                    message(hwnd, &format!("GetMessageW: ошибка Win32 {}", code), true);
+                    std::process::exit(2);
+                }
+                if accel_table.is_null() || TranslateAcceleratorW(hwnd, accel_table, &msg) == 0 {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }

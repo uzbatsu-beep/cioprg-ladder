@@ -10,8 +10,9 @@ fn real_cio() -> Option<String> {
 const MSG: &str = include_str!("../samples/messages.lst");
 
 #[test]
+#[ignore = "нужен локальный производственный fixture; не хранить в Git"]
 fn real_cio_structure() {
-    let Some(text) = real_cio() else { return };
+    let text = real_cio().expect("поместите локальный CIOPRG.LST в samples/");
     let p = parser::parse(&text);
     assert_eq!(p.header.name, "STANDARD");
     // Реальный файл: PART 1 + PART 2, остальные секции пустые.
