@@ -66,9 +66,16 @@ pub fn run(program: &Program, index: &Index, query: &str) -> Vec<Hit> {
     }
     let mut hits: Vec<Hit> = Vec::new();
     let kind = classify(q);
+    let upper = q.to_ascii_uppercase();
+    let word_alias = upper.strip_prefix('W').is_some_and(|digits| {
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            && classify(&format!("W#{digits}")) == Kind::Word
+    });
+    let bit_alias = q.bytes().all(|b| b.is_ascii_digit())
+        && index.get(q).is_some_and(|s| s.kind == Kind::Bit);
 
-    if kind != Kind::Constant {
-        // Поиск по адресу: все места использования с ролью.
+    if kind != Kind::Constant || word_alias || bit_alias {
+        // Алиасы индекса не должны превращаться в поиск подстроки.
         let addr = normalize(q);
         if let Some(signal) = index.get(&addr) {
             for u in &signal.uses {
@@ -88,7 +95,6 @@ pub fn run(program: &Program, index: &Index, query: &str) -> Vec<Hit> {
         return finish(hits);
     }
 
-    let upper = q.to_ascii_uppercase();
     let by_op = instr::known(&upper);
     let lower = q.to_lowercase();
     let mut global = 0usize;

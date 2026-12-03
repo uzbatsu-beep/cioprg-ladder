@@ -210,28 +210,23 @@ impl Index {
                     return;
                 }
             };
+            // Транзакция на уровне индекса: либо оба диапазона достоверны,
+            // либо ни один не выдаётся за подтверждённый.
+            let mut staged = Index::default();
             for (param, arg) in [(0usize, &args[0]), (2usize, &args[2])] {
-                if as_signal(arg).is_none() {
-                    continue;
-                }
                 let role = instr::role_of(op, param);
-                if let Err(e) = self.expand_bmov(section, global, rung, op, arg, n, param, role, line)
-                {
-                    self.warnings.push(format!("строка {}: {}", line, e));
-                    self.push(
-                        &BitRef::new(arg),
-                        Use {
-                            rung: global,
-                            section,
-                            rung_index: rung.index,
-                            line,
-                            op: op.to_string(),
-                            role,
-                            place: Where::Operand { index: param },
-                            width: Width::Bit,
-                            covered: false,
-                        },
-                    );
+                if let Err(e) = staged.expand_bmov(section, global, rung, op, arg, n, param, role, line) {
+                    self.warnings.push(format!("[ERROR SIG-BMOV] строка {}: {}", line, e));
+                    return;
+                }
+            }
+            self.warnings.extend(staged.warnings);
+            for (_, signal) in staged.signals {
+                for usage in signal.uses {
+                    self.push(&BitRef::new(match signal.kind {
+                        Kind::Bit => format!("#{}", signal.addr),
+                        _ => signal.addr.clone(),
+                    }.as_str()), usage);
                 }
             }
             return;
@@ -276,8 +271,12 @@ impl Index {
                 }
                 // MUL: произведение занимает два регистра D и D+1
                 ("MUL", 2) => {
-                    push(self, &base.raw, Width::Register, false);
+                    if kind != Kind::Register || !base.raw.to_ascii_uppercase().starts_with('M') {
+                        self.warnings.push(format!("[ERROR SIG-MUL] строка {}: неподтверждённый регистр результата {}", line, base.raw));
+                        continue;
+                    }
                     if let Some(a) = offset_addr(&base.raw, 1) {
+                        push(self, &base.raw, Width::Register, false);
                         push(self, &a, Width::Register, true);
                     } else {
                         self.warnings.push(format!("[ERROR SIG-OFFSET] строка {}: невозможно вычислить следующий регистр {}", line, base.raw));
@@ -286,8 +285,8 @@ impl Index {
                 _ => match kind {
                     // слово W#XXXX0 — 16 бит: байт #XXXX0-7 и #XXXX+10-17
                     Kind::Word => {
-                        push(self, &base.raw, Width::Word, false);
                         if let Some(bits) = bits_of_word(&base.raw) {
+                            push(self, &base.raw, Width::Word, false);
                             for b in bits {
                                 push(self, &b, Width::Bit, true);
                             }
@@ -338,6 +337,9 @@ impl Index {
         match classify(arg) {
             // регистры: 1 регистр = 2 байта
             Kind::Register => {
+                if !arg.trim().to_ascii_uppercase().starts_with('M') {
+                    return Err(format!("BMOV: тип регистра {} не подтверждён справочником", arg));
+                }
                 let count = bytes.div_ceil(2);
                 offset_addr(arg, count - 1).ok_or_else(|| format!("BMOV: переполнение или неверный регистр {}", arg))?;
                 for k in 0..count {
@@ -376,21 +378,9 @@ impl Index {
                 }
                 Ok(())
             }
-            // слово W#: 2 байта на слово
-            Kind::Word => {
-                let count = bytes.div_ceil(2);
-                let base = arg.trim_start_matches("W#").trim_start_matches("w#");
-                let digits: u64 = base
-                    .parse()
-                    .map_err(|_| format!("BMOV: некорректный словный адрес {}", arg))?;
-                if digits % 10 != 0 { return Err(format!("BMOV: невыровненное слово {}", arg)); }
-                digits.checked_add((count - 1) * 20).ok_or_else(|| format!("BMOV: переполнение адреса {}", arg))?;
-                for k in 0..count {
-                    let word = digits + k * 20;
-                    push(self, &format!("W#{}", word), Width::Word, k > 0);
-                }
-                Ok(())
-            }
+            // В текущем справочнике BMOV допускает M и байтовые #.
+            // Не выдаём неподтверждённый W# диапазон за достоверный.
+            Kind::Word => Err(format!("BMOV: словный операнд {} не подтверждён справочником", arg)),
             Kind::Constant => Err(format!("BMOV: операнд {} — константа", arg)),
         }
     }
