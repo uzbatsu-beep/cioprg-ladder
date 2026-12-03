@@ -1,5 +1,5 @@
 //! Geometry adapter for the NEXT viewer. Core topology stays unchanged.
-use crate::{document::{Document, Network}, theme};
+use crate::{document::{Document, Network}, engineering::{self,Action,Target}, theme};
 use cioprg_ladder::{instr::{self, Category}, layout::{self, Prim, RungLayout}, model::Program, signals::{self, Kind}, theme::Settings};
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
@@ -90,6 +90,7 @@ pub struct Selection {
     pub parameter: Option<usize>,
     pub address: Option<String>,
     pub op: Option<String>,
+    pub line: Option<usize>,
 }
 struct Hit {rect:Rect, selection:Selection}
 pub struct View {
@@ -97,17 +98,41 @@ pub struct View {
     zoom:f32,
     jump:bool,
     pub picked:Option<Selection>,
+    context:Option<Target>,
 }
 impl Default for View {
-    fn default()->Self{Self{feed:true,zoom:1.0,jump:true,picked:None}}
+    fn default()->Self{Self{feed:true,zoom:1.0,jump:true,picked:None,context:None}}
 }
 impl View {
-    pub fn navigate(&mut self){self.jump=true;self.picked=None;}
+    pub fn navigate(&mut self){self.jump=true;self.picked=None;self.context=None;}
     pub fn reset_document(&mut self){self.navigate();}
+    pub fn select_line(&mut self,doc:&Document,key:Network,line:usize){
+        self.navigate();
+        if let Some((rung,entry))=doc.rung(key).zip(doc.geometry.position(key).map(|i|&doc.geometry.entries[i])){
+            let mut matches=Vec::new();
+            for (i,prim) in entry.geometry.raw.prims.iter().enumerate(){
+                if primitive_line(rung,&entry.geometry.raw.prims,i,None)==Some(line){
+                    let (addr,op)=match prim{
+                        Prim::Contact{label,..}|Prim::Coil{label,..}=>(signal_address(label),None),
+                        Prim::Box{op,..}=>(None,Some(op.clone())),_=>continue,
+                    };
+                    matches.push(Selection{network:key,primitive:i,parameter:None,address:addr,op,line:Some(line)});
+                }else if let Prim::Box{args,op,..}=prim{
+                    for (n,arg) in args.iter().enumerate(){
+                        if primitive_line(rung,&entry.geometry.raw.prims,i,Some(n))==Some(line){
+                            matches.push(Selection{network:key,primitive:i,parameter:Some(n),address:signal_address(arg),op:Some(op.clone()),line:Some(line)});
+                        }
+                    }
+                }
+            }
+            if matches.len()==1{self.picked=matches.pop();}
+        }
+    }
     fn change_zoom(&mut self,v:f32){self.zoom=v.clamp(0.4,2.5);self.jump=true;}
-    pub fn show(&mut self,ui:&mut egui::Ui,doc:&Document,selected:&mut Option<Network>,settings:Settings)->bool{
+    pub fn show(&mut self,ui:&mut egui::Ui,doc:&Document,selected:&mut Option<Network>,settings:Settings,action:&mut Option<Action>)->bool{
         let previous=*selected;
         ui.horizontal(|ui|{
+            if ui.add_enabled(selected.is_some(),egui::Button::new("⊞")).on_hover_text("Комментарий к сети").clicked(){if let Some(k)=*selected{*action=Some(Action::Edit(Target::Network(k)));}}
             if ui.selectable_label(self.feed,"Лента").clicked()&&!self.feed{self.feed=true;self.jump=true;}
             if ui.selectable_label(!self.feed,"Фокус").clicked()&&self.feed{self.feed=false;self.jump=true;}
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
@@ -139,7 +164,9 @@ impl View {
             let c=theme::colors(settings);
             painter.rect_filled(canvas,0.0,theme::color(c.canvas));
             let range=if feed{cache.visible(viewport.min.y/z,viewport.max.y/z)}else{chosen..chosen+1};
-            let click=response.clicked().then(||response.interact_pointer_pos()).flatten();
+            let right=response.secondary_clicked();
+            if right{self.context=None;}
+            let click=(response.clicked()||right).then(||response.interact_pointer_pos()).flatten();
             for i in range{
                 let entry=&cache.entries[i];
                 let g=&entry.geometry;
@@ -148,16 +175,48 @@ impl View {
                 if !painter.clip_rect().intersects(rect){continue;}
                 let rung=doc.rung(entry.key).expect("cache belongs to document");
                 let is_selected=*selected==Some(entry.key);
+                let note=doc.bound_note(entry.key).map(|s|format!(" · {}",s.lines().next().unwrap_or(""))).unwrap_or_else(||if doc.stored_note(&Target::Network(entry.key)).is_some(){" · [?]".into()}else{String::new()});
                 let hits=paint_network(&painter,rect,g,z,settings,entry.key,
-                    &format!("{} · сеть {}    LST {}",doc.program.sections[entry.key.section].title,rung.index,rung.line),
+                    &format!("{} · сеть {}    LST {}{}",doc.program.sections[entry.key.section].title,rung.index,rung.line,note),
                     is_selected,self.picked.as_ref());
                 if let Some(pos)=click.filter(|p|rect.contains(*p)&&painter.clip_rect().contains(*p)){
                     *selected=Some(entry.key);
                     self.picked=hits.into_iter().rev().find(|h|h.rect.contains(pos)).map(|h|h.selection);
+                    if let Some(p)=self.picked.as_mut(){p.line=primitive_line(rung,&g.raw.prims,p.primitive,p.parameter);}
+                    if right{self.context=Some(self.picked.as_ref().and_then(|p|p.address.clone()).map(Target::Signal).unwrap_or(Target::Network(entry.key)));}
                 }
             }
+            response.context_menu(|ui|{if let Some(target)=self.context.clone(){engineering::menu(ui,target,action);}else{ui.close();}});
         });
         *selected!=previous
+    }
+}
+// Map geometry to provenance only when the source sequence agrees with the renderer.
+fn primitive_line(rung:&cioprg_ladder::Rung,prims:&[Prim],i:usize,param:Option<usize>)->Option<usize>{
+    let p=prims.get(i)?;
+    match p{
+        Prim::Contact{..}=>{
+            let drawn:Vec<_>=prims.iter().filter_map(|p|if let Prim::Contact{label,negated,..}=p{Some((label,*negated))}else{None}).collect();
+            let source:Vec<_>=rung.condition_instrs.iter().filter(|s|matches!(s.op.as_str(),"STR"|"STR-NOT"|"AND"|"AND-NOT"|"OR"|"OR-NOT")).collect();
+            if drawn.len()!=source.len()||!drawn.iter().zip(&source).all(|((a,n),s)|s.args.first()==Some(*a)&&s.op.ends_with("-NOT")==*n){return None;}
+            let ordinal=prims[..i].iter().filter(|p|matches!(p,Prim::Contact{..})).count();
+            source.get(ordinal).map(|s|s.line)
+        }
+        Prim::Box{op,..}=>{
+            let ordinal=prims[..i].iter().filter(|p|matches!(p,Prim::Box{..}|Prim::Coil{..})).count();
+            let cioprg_ladder::Out::Func{op:actual,line,..}=rung.outputs().nth(ordinal)? else{return None;};
+            if op!=actual{return None;}
+            if op=="GRP"&&param==Some(1){
+                if let Some(pair)=rung.instrs.windows(2).find(|p|p[0].line==*line&&p[0].op=="GSTR"&&p[1].op=="GOUT"){return Some(pair[1].line);}
+            }
+            Some(*line)
+        }
+        Prim::Coil{label,..}=>{
+            let ordinal=prims[..i].iter().filter(|p|matches!(p,Prim::Coil{..})).count();
+            let source=rung.instrs.iter().filter(|s|matches!(s.op.as_str(),"OUT"|"OUT-NOT"|"SET"|"RST")).nth(ordinal)?;
+            (source.args.first()==Some(label)).then_some(source.line)
+        }
+        _=>None,
     }
 }
 fn category_color(op:&str,dark:bool)->Color32{
@@ -209,7 +268,7 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
                 line(pos2(l,a.y-h),pos2(l,a.y+h));line(pos2(rr,a.y-h),pos2(rr,a.y+h));
                 if *negated{line(pos2(l-4.0*z,a.y+h+2.0*z),pos2(rr+4.0*z,a.y-h-2.0*z));}
                 p.text(pos2(mid,a.y-17.0*z),Align2::CENTER_BOTTOM,label,font.clone(),if is_picked(i){accent}else{text});
-                hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:signal_address(label),op:None}});
+                hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:signal_address(label),op:None,line:None}});
             }
             Prim::Coil{x,y,negated,label,marker,..}=>{
                 let a=at(*x,*y);let b=at(*x+COIL as f64,*y);let mid=(a.x+b.x)/2.0;
@@ -225,7 +284,7 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
                 if *negated{line(pos2(mid-9.0*z,a.y+12.0*z),pos2(mid+9.0*z,a.y-12.0*z));}
                 if let Some(m)=marker{p.text(pos2(mid,a.y),Align2::CENTER_CENTER,m,font.clone(),text);}
                 p.text(pos2(mid,a.y-18.0*z),Align2::CENTER_BOTTOM,label,font.clone(),if is_picked(i){accent}else{text});
-                hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:signal_address(label),op:None}});
+                hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:signal_address(label),op:None,line:None}});
             }
             Prim::Box{x,y,w,op,args,tip,..}=>{
                 let a=at(*x,*y);let b=at(*x+*w,*y);let h=block_height(args.len())*z;
@@ -236,7 +295,7 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
                 let title=Rect::from_min_size(r.min+vec2(z,z),vec2((r.width()-2.0*z).max(0.0),24.0*z));
                 p.rect_filled(title,2.0,theme::color(c.header));
                 p.text(title.center(),Align2::CENTER_CENTER,op,FontId::proportional(13.0*z),cat);
-                hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:None,op:Some(op.clone())}});
+                hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:None,op:Some(op.clone()),line:None}});
                 for (n,arg) in args.iter().enumerate(){
                     let row=Rect::from_min_size(r.min+vec2(2.0*z,(26.0+20.0*n as f32)*z),vec2((r.width()-4.0*z).max(0.0),20.0*z));
                     let active=is_picked(i)&&picked.and_then(|s|s.parameter)==Some(n);
@@ -245,7 +304,7 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
                     rp.text(row.left_center()+vec2(6.0*z,0.0),Align2::LEFT_CENTER,parameter_name(op,n),FontId::proportional(11.0*z),dim);
                     rp.text(row.right_center()-vec2(6.0*z,0.0),Align2::RIGHT_CENTER,arg,font.clone(),if active{accent}else{text});
                     if n+1<args.len(){p.line_segment([row.left_bottom(),row.right_bottom()],Stroke::new(0.6,border));}
-                    hits.push(Hit{rect:row,selection:Selection{network:key,primitive:i,parameter:Some(n),address:signal_address(arg),op:Some(op.clone())}});
+                    hits.push(Hit{rect:row,selection:Selection{network:key,primitive:i,parameter:Some(n),address:signal_address(arg),op:Some(op.clone()),line:None}});
                 }
                 let _=tip; // Source provenance is provided by the core; detailed navigation in C.
             }
@@ -296,5 +355,17 @@ mod tests{
         assert_eq!(c.entries.len(),2000);
         let v=c.visible(c.starts[1000],c.starts[1000]+600.0);
         assert_eq!(v.start,1000);assert!(v.len()<12);
+    }
+}
+
+#[cfg(test)]
+mod provenance_tests{
+    use super::*;
+    #[test]
+    fn repeated_contacts_and_cascade_map_to_source(){
+        let p=cioprg_ladder::parser::parse("/CIOPRG YAS\n//NAME TEST\nPART 1\nSTR #10010\nAND #10010\nTMR T001,20\nOUT #20010\nEND\n");
+        let r=&p.sections[0].rungs[0];let l=layout::layout_rung(r);
+        let lines:Vec<_>=l.prims.iter().enumerate().filter_map(|(i,_)|primitive_line(r,&l.prims,i,None)).collect();
+        assert_eq!(lines,vec![4,5,6,7]);
     }
 }

@@ -2,6 +2,7 @@
 
 mod app;
 mod document;
+mod engineering;
 mod ladder;
 mod panels;
 mod theme;
