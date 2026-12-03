@@ -176,3 +176,5 @@ C control review: standalone SVG now has xmlns, internal styles, white backgroun
 ## GUI-NEXT.D + STAB-01F
 
 Единая матрица D-01–D-08, процедура локального --audit и протокол реального файла: [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md). Добавлены три автотеста (локальный аудит samples, пустой документ, фильтр CSV), расширен тест notes. Release smoke запускает --audit для трёх samples. Smoke требует нулевых ошибок provenance/геометрии/поиска и сформированного отчёта, но не объявляет предупреждения PASS. Реальные производственные fixtures отсутствуют; старый ignored test остаётся явно NOT TESTED. До D-08 не удалять legacy.
+
+PR #15 CI correction: both runs 47100459847 and 47100426321 failed in NEXT compilation; legacy Windows job passed. Fixed Rust comparison with negative literal and replaced unavailable raw_scroll_delta with egui 0.38 documented InputState::zoom_delta() for Ctrl+wheel over Ladder. Existing tests and acceptance smoke unchanged. Visual Ctrl+wheel behavior remains D-02 manual QA. Repeat Windows CI before merge.

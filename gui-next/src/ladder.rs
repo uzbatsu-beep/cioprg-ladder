@@ -103,7 +103,7 @@ impl Cache {
                     Prim::Coil{x,y,..}=>[(*x,*y),(*x+COIL as f64,*y)],
                     Prim::Box{x,y,w,..}=>[(*x,*y),(*x+*w,*y)],
                 };
-                if points.iter().any(|(x,y)|!x.is_finite()||!y.is_finite()||g.x(*x)<-0.01||g.x(*x)>g.width+0.01||*y< -0.51||*y>g.raw.rows-0.49){a.invalid+=1;}
+                if points.iter().any(|(x,y)|!x.is_finite()||!y.is_finite()||g.x(*x) < -0.01||g.x(*x)>g.width+0.01||*y< -0.51||*y>g.raw.rows-0.49){a.invalid+=1;}
                 if matches!(prim,Prim::Contact{..}|Prim::Coil{..}|Prim::Box{..})&&primitive_line(r,&g.raw.prims,i,None).is_none(){a.ambiguous+=1;}
             }
             if let Some(&start)=self.starts.get(n){a.max_visible=a.max_visible.max(self.visible(start,start+600.0).len());}
@@ -176,8 +176,11 @@ impl View {
         });
         ui.separator();
         if ui.rect_contains_pointer(ui.available_rect_before_wrap()){
-            let delta=ui.ctx().input(|i|if i.modifiers.ctrl{i.raw_scroll_delta.y}else{0.0});
-            if delta!=0.0{self.zoom_by(delta.signum()*0.1);}
+            // egui 0.38 supplies a zoom factor for Ctrl+wheel, not raw_scroll_delta.
+            let factor=ui.ctx().input(|i|if i.modifiers.ctrl{i.zoom_delta()}else{1.0});
+            if factor.is_finite() && factor > 0.0 && factor != 1.0 {
+                self.change_zoom(self.zoom * factor);
+            }
         }
         let cache=&doc.geometry;
         if cache.entries.is_empty(){ui.weak("Нет сетей Ladder");return false;}
