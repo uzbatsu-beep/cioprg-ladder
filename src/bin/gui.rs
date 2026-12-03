@@ -9,6 +9,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
+#[deny(unreachable_patterns)]
 mod app {
     use std::ffi::{c_void, OsStr};
     use std::os::windows::ffi::OsStrExt;
@@ -38,6 +39,7 @@ mod app {
 
     const WM_CREATE: u32 = 0x0001;
     const WM_DESTROY: u32 = 0x0002;
+    const WM_CLOSE: u32 = 0x0010;
     const WM_SIZE: u32 = 0x0005;
     const WM_PAINT: u32 = 0x000F;
     const WM_COMMAND: u32 = 0x0111;
@@ -46,6 +48,8 @@ mod app {
     const WM_MOUSEWHEEL: u32 = 0x020A;
     const WM_MOUSEMOVE: u32 = 0x0200;
     const WM_LBUTTONUP: u32 = 0x0202;
+    const WM_MBUTTONDOWN: u32 = 0x0207;
+    const WM_MBUTTONUP: u32 = 0x0208;
     const SPLIT_GRAB: i32 = 4;
     const WM_GETMINMAXINFO: u32 = 0x0024;
 
@@ -2766,7 +2770,7 @@ mod app {
             let result = GetMessageW(&mut msg, null_mut(), 0, 0);
             if result == 0 {
                 DestroyWindow(dlg);
-                PostQuitMessage(msg.wparam as i32);
+                PostQuitMessage(msg.w_param as i32);
                 break;
             }
             if result == -1 {
