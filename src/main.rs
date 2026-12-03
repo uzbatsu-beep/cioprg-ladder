@@ -69,7 +69,7 @@ fn usage() {
   ladder find CIOPRG.LST 70025
   ladder find CIOPRG.LST MOV M007
   ladder find CIOPRG.LST write:M007
-  ladder find CIOPRG.LST "text:65535"
+  ladder find CIOPRG.LST \"text:65535\"
   ladder check CIOPRG.LST
 
 Обозначения в приложении: | | — НО контакт, |/| — НЗ контакт, ( ) — катушка,

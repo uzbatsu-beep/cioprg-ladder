@@ -122,3 +122,5 @@ Run 47046829657 после merge PR #5: FAIL, export_protection, тестовы�
 - ES-06: отсутствие ложной подсветки соседнего адреса, повторная загрузка, пустой запрос, регрессия NC/TB/WB.
 
 HTML использует экспорт Rust-индекса, но выполняет режимы запроса в JS и группирует по сетям; CLI допускает несколько аргументов, GUI/HTML — один запрос (text: поддерживает пробелы). Не заявляется полное паритетное тестирование браузера. Автотесты tests/stab_01d.rs. Поиск по импортированным именам и заметкам, точное выделение графического операнда и граф зависимостей — следующие функциональные улучшения.
+
+PR #10 CI correction: runs 47054983590 / 47054976650 failed at compile (src/main.rs:72, unescaped quotes in CLI help). Escaped quotes, added CLI help regression. Mnemonics scroll uses the same source_rows as rendering, including restored condition. All original tests retained; rerun Debug/Release CI before merge.

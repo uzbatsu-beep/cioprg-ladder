@@ -1753,7 +1753,7 @@ mod app {
                             app.sig_scroll = (app.sig_scroll + step).clamp(0, (total - visible).max(0));
                         }
                         Tab::Mnemonics => {
-                            let total = app.rung().map(|r| r.instrs.len() as i32).unwrap_or(0);
+                            let total = app.rung().map(|r| source_rows(r).len() as i32).unwrap_or(0);
                             let visible = ((app.bottom_h - 40) / 17).max(1);
                             app.mn_scroll = (app.mn_scroll + step).clamp(0, (total - visible).max(0));
                         }

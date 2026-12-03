@@ -37,3 +37,12 @@ fn cli_uses_exact_index(){
  assert!(s.contains("совпадений: 1 · сетей: 1"),"{s}");
  assert!(s.contains("запись"));
 }
+
+#[test]
+fn cli_help_contains_quoted_search_example() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ladder"))
+        .arg("--help").output().unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains("ladder find CIOPRG.LST \"text:65535\""));
+}
