@@ -138,6 +138,10 @@ mod app {
     const ID_LIST: i32 = 2002;
 
     const TOOLBAR_H: i32 = 48;
+    const LADDER_HEADER_H: i32 = 36;
+    const ZOOM_MIN: f64 = 0.4;
+    const ZOOM_MAX: f64 = 2.5;
+    const ZOOM_STEP: f64 = 0.15;
     const LEFT_W_DEFAULT: i32 = 300;
     const RIGHT_W_DEFAULT: i32 = 360;
     const BOTTOM_H_DEFAULT: i32 = 158;
@@ -174,6 +178,71 @@ mod app {
         }
         fn contains(&self, x: i32, y: i32) -> bool {
             x >= self.left && x < self.right && y >= self.top && y < self.bottom
+        }
+    }
+
+    // Один расчёт геометрии для рисования и обработки клика.
+    fn zoom_buttons(area: Rect) -> Option<[(Rect, usize); 3]> {
+        const TOTAL: i32 = 144;
+        if area.w() < TOTAL + 16 || area.h() < LADDER_HEADER_H {
+            return None;
+        }
+        let x = area.right - 8 - TOTAL;
+        let y = area.top + 5;
+        Some([
+            (Rect::new(x, y, x + 32, y + 26), CMD_ZOOM_OUT),
+            (Rect::new(x + 36, y, x + 108, y + 26), CMD_ZOOM_RESET),
+            (Rect::new(x + 112, y, x + TOTAL, y + 26), CMD_ZOOM_IN),
+        ])
+    }
+
+    fn ladder_content(area: Rect) -> Rect {
+        Rect::new(area.left + 6, area.top + LADDER_HEADER_H,
+                  area.right - 6, area.bottom - 6)
+    }
+
+    fn zoom_value(current: f64, command: usize) -> f64 {
+        match command {
+            CMD_ZOOM_IN => (current + ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX),
+            CMD_ZOOM_OUT => (current - ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX),
+            CMD_ZOOM_RESET => 1.0,
+            _ => current,
+        }
+    }
+
+    fn zoom_label(zoom: f64) -> String {
+        format!("{}%", (zoom * 100.0).round() as i32)
+    }
+
+    fn zoom_hit(area: Rect, x: i32, y: i32) -> Option<usize> {
+        zoom_buttons(area)?.iter()
+            .find(|(r, _)| r.contains(x, y)).map(|(_, cmd)| *cmd)
+    }
+
+    #[cfg(test)]
+    mod zoom_tests {
+        use super::*;
+        #[test]
+        fn bounds_and_reset() {
+            assert_eq!(zoom_value(2.49, CMD_ZOOM_IN), 2.5);
+            assert_eq!(zoom_value(0.41, CMD_ZOOM_OUT), 0.4);
+            assert_eq!(zoom_value(2.5, CMD_ZOOM_RESET), 1.0);
+            assert_eq!(zoom_label(1.15), "115%");
+            assert_eq!(zoom_label(0.4), "40%");
+        }
+        #[test]
+        fn buttons_follow_right_edge_and_do_not_overlap_content() {
+            for area in [Rect::new(300, 48, 1010, 630), Rect::new(160, 48, 320, 300), Rect::new(400, 48, 950, 500)] {
+                let buttons = zoom_buttons(area).unwrap();
+                assert_eq!(buttons[2].0.right, area.right - 8);
+                for (rect, cmd) in buttons {
+                    assert!(rect.left >= area.left && rect.bottom <= ladder_content(area).top);
+                    assert_eq!(zoom_hit(area, rect.left + 1, rect.top + 1), Some(cmd));
+                }
+                assert_eq!(zoom_hit(area, area.right - 1, area.top + 8), None);
+            }
+            assert!(zoom_buttons(Rect::new(0, 0, 159, 100)).is_none());
+            assert!(zoom_buttons(Rect::new(0, 0, 400, 35)).is_none());
         }
     }
 
@@ -1169,6 +1238,26 @@ mod app {
 
     // ----------------------------------------------------------- paint
 
+    unsafe fn apply_zoom(app: &mut App, command: usize) {
+        app.zoom = zoom_value(app.zoom, command);
+        InvalidateRect(app.hwnd, null(), 1);
+    }
+
+    unsafe fn draw_zoom_buttons(g: &Gfx, area: Rect, zoom: f64) {
+        let Some(buttons) = zoom_buttons(area) else { return };
+        let label = zoom_label(zoom);
+        for (rect, cmd) in buttons {
+            let (text, disabled) = match cmd {
+                CMD_ZOOM_OUT => ("−", zoom <= ZOOM_MIN),
+                CMD_ZOOM_IN => ("+", zoom >= ZOOM_MAX),
+                _ => (label.as_str(), false),
+            };
+            g.round_rect(rect, COL_PANEL, COL_LINE, 5);
+            g.text_center((rect.left + rect.right) / 2, rect.top + 6,
+                text, if disabled { COL_DIM } else { COL_ACCENT });
+        }
+    }
+
     unsafe fn paint(hwnd: Hwnd) {
         let mut ps: PaintStruct = std::mem::zeroed();
         let hdc = BeginPaint(hwnd, &mut ps);
@@ -1199,33 +1288,37 @@ mod app {
         g.fill(ladder_area, 0x00FA_FBFC);
         g.frame(ladder_area, COL_LINE);
 
-        if let Some((sec, idx)) = app.current() {
-            if let Some(program) = &app.program {
-                if let Some(title) = program.sections.get(sec).map(|s| s.title.clone()) {
-                    let text = format!("{} · строка {}", title, idx);
-                    g.text(ladder_area.left + 14, ladder_area.top + 10, &text, COL_DIM, true);
+        // Шапка не масштабируется; чертёж ограничен своим viewport.
+        if ladder_area.w() >= 320 && ladder_area.h() >= LADDER_HEADER_H {
+            if let Some((sec, idx)) = app.current() {
+                if let Some(program) = &app.program {
+                    if let Some(section) = program.sections.get(sec) {
+                        let text = format!("{} · строка {}", section.title, idx);
+                        let saved = SaveDC(hdc);
+                        if saved != 0 {
+                            IntersectClipRect(hdc, ladder_area.left + 6, ladder_area.top,
+                                ladder_area.right - 160, ladder_area.top + LADDER_HEADER_H);
+                            g.text(ladder_area.left + 14, ladder_area.top + 10, &text, COL_DIM, true);
+                            RestoreDC(hdc, saved);
+                        }
+                    }
                 }
             }
         }
-        if let Some(rung) = app.rung() {
-            let inner = Rect::new(
-                ladder_area.left + 6,
-                ladder_area.top + 6,
-                ladder_area.right - 6,
-                ladder_area.bottom - 6,
-            );
-            draw_rung(
-                &g,
-                rung,
-                inner,
-                app.zoom,
-                app.sel_prim,
-                &app.names,
-                0,
-                0,
-            );
-        } else {
-            g.text(ladder_area.left + 20, ladder_area.top + 20, "Откройте файл CIO (меню Файл)", COL_DIM, false);
+        draw_zoom_buttons(&g, ladder_area, app.zoom);
+        let inner = ladder_content(ladder_area);
+        if inner.w() > 24 && inner.h() > 0 {
+            let saved = SaveDC(hdc);
+            if saved != 0 {
+                IntersectClipRect(hdc, inner.left, inner.top, inner.right, inner.bottom);
+                if let Some(rung) = app.rung() {
+                    draw_rung(&g, rung, inner, app.zoom, app.sel_prim, &app.names,
+                        app.pan_x, app.pan_y);
+                } else {
+                    g.text(inner.left + 14, inner.top + 14, "Откройте файл CIO (меню Файл)", COL_DIM, false);
+                }
+                RestoreDC(hdc, saved);
+            }
         }
 
         draw_info_new(&g, app, info_area);
@@ -1324,17 +1417,16 @@ mod app {
         let app = app();
         let bottom_top = client.bottom - app.bottom_h;
         let ladder_area = Rect::new(app.left_w, TOOLBAR_H, client.right - app.right_w, bottom_top);
-        if !ladder_area.contains(x, y) {
+        if let Some(command) = zoom_hit(ladder_area, x, y) {
+            apply_zoom(app, command);
+            return;
+        }
+        let area = ladder_content(ladder_area);
+        if !area.contains(x, y) || area.w() <= 24 {
             return;
         }
         let Some(rung) = app.rung() else { return };
         let lay = layout_rung(rung);
-        let area = Rect::new(
-            ladder_area.left + 6,
-            ladder_area.top + 6,
-            ladder_area.right - 6,
-            ladder_area.bottom - 6,
-        );
         let fit = ((area.w() - 24) as f64 / lay.width.max(1.0)).min(1.5).max(0.3) * app.zoom;
         let h = lay.rows * ROW_H * fit;
         let ox = area.left + 12
@@ -1520,7 +1612,7 @@ mod app {
                 let shift = GetKeyState(0x10) < 0;
                 if ladder.contains(pt.x, pt.y) {
                     if ctrl {
-                        app.zoom = (app.zoom + delta as f64 * 0.1).clamp(0.4, 2.5);
+                        app.zoom = (app.zoom + delta as f64 * 0.1).clamp(ZOOM_MIN, ZOOM_MAX);
                     } else if shift {
                         app.pan_x += delta * 40;
                     } else {
@@ -1684,18 +1776,7 @@ mod app {
                     }
                     CMD_NEXT => step_hit(app, 1),
                     CMD_PREV => step_hit(app, -1),
-                    CMD_ZOOM_IN => {
-                        app.zoom = (app.zoom + 0.15).min(2.5);
-                        InvalidateRect(hwnd, null(), 1);
-                    }
-                    CMD_ZOOM_OUT => {
-                        app.zoom = (app.zoom - 0.15).max(0.4);
-                        InvalidateRect(hwnd, null(), 1);
-                    }
-                    CMD_ZOOM_RESET => {
-                        app.zoom = 1.0;
-                        InvalidateRect(hwnd, null(), 1);
-                    }
+                    CMD_ZOOM_IN | CMD_ZOOM_OUT | CMD_ZOOM_RESET => apply_zoom(app, id),
                     CMD_LIBRARY => show_library(hwnd, app.lang),
                     CMD_NOTE_NET => {
                         if let Some((sec, idx)) = app.current() {
@@ -1848,14 +1929,8 @@ mod app {
                         }
                     }
                     VK_RETURN => run_search(app),
-                    VK_OEM_PLUS => {
-                        app.zoom = (app.zoom + 0.15).min(2.5);
-                        InvalidateRect(hwnd, null(), 1);
-                    }
-                    VK_OEM_MINUS => {
-                        app.zoom = (app.zoom - 0.15).max(0.4);
-                        InvalidateRect(hwnd, null(), 1);
-                    }
+                    VK_OEM_PLUS => apply_zoom(app, CMD_ZOOM_IN),
+                    VK_OEM_MINUS => apply_zoom(app, CMD_ZOOM_OUT),
                     _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
                 }
                 0
