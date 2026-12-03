@@ -11,6 +11,8 @@
 #[cfg(windows)]
 #[deny(unreachable_patterns)]
 mod app {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
     use std::ffi::{c_void, OsStr};
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
@@ -37,6 +39,8 @@ mod app {
     /// Версия сборки — видна в заголовке окна и в «О программе».
     const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+    const WM_NCCREATE: u32 = 0x0081;
+    const WM_NCDESTROY: u32 = 0x0082;
     const WM_CREATE: u32 = 0x0001;
     const WM_DESTROY: u32 = 0x0002;
     const WM_CLOSE: u32 = 0x0010;
@@ -254,6 +258,7 @@ mod app {
         l_param: isize,
         time: u32,
         pt: Point,
+        l_private: u32,
     }
 
     #[repr(C)]
@@ -346,6 +351,9 @@ mod app {
         fn TranslateMessage(msg: *const Msg) -> i32;
         fn DispatchMessageW(msg: *const Msg) -> isize;
         fn PostQuitMessage(code: i32);
+        fn PostMessageW(hwnd: Hwnd, msg: u32, w: usize, l: isize) -> i32;
+        fn ValidateRect(hwnd: Hwnd, rect: *const Rect) -> i32;
+        fn DestroyAcceleratorTable(table: *mut c_void) -> i32;
         fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
         fn UpdateWindow(hwnd: Hwnd) -> i32;
         fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
@@ -382,6 +390,7 @@ mod app {
     extern "system" {
         fn GetModuleHandleW(name: *const u16) -> *mut c_void;
         fn GetLastError() -> u32;
+        fn SetLastError(code: u32);
     }
 
     #[link(name = "comdlg32")]
@@ -546,10 +555,116 @@ mod app {
         Word,
     }
 
-    static mut APP: *mut App = null_mut();
+    // Владелец — окно (одна сильная ссылка в GWLP_USERDATA).
+    // Каждый callback держит собственную Rc; WM_NCDESTROY может случиться
+    // внутри синхронного Win32-вызова, не уничтожая активный callback.
+    struct WindowState<T> {
+        data: RefCell<T>,
+        quit_on_destroy: bool,
+        resize: Cell<bool>,
+        repaint: Cell<bool>,
+        close: Cell<bool>,
+    }
 
-    unsafe fn app<'a>() -> &'a mut App {
-        &mut *APP
+    impl<T> WindowState<T> {
+        fn new(data: T, quit_on_destroy: bool) -> Rc<Self> {
+            Rc::new(Self { data: RefCell::new(data), quit_on_destroy,
+                resize: Cell::new(false), repaint: Cell::new(false), close: Cell::new(false) })
+        }
+        unsafe fn flush(&self, hwnd: Hwnd) {
+            if IsWindow(hwnd) == 0 { return; }
+            if self.close.replace(false) {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                return;
+            }
+            if self.resize.replace(false) {
+                PostMessageW(hwnd, WM_SIZE, 0, 0);
+            }
+            if self.repaint.replace(false) {
+                InvalidateRect(hwnd, null(), 1);
+            }
+        }
+    }
+
+    unsafe fn detach<T>(hwnd: Hwnd) {
+        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const WindowState<T>;
+        if !ptr.is_null() {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            drop(Rc::from_raw(ptr));
+        }
+    }
+
+    unsafe fn dispatch<T>(
+        hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize,
+        handler: unsafe fn(Hwnd, u32, usize, isize, &mut T) -> isize,
+    ) -> isize {
+        if msg == WM_NCCREATE {
+            if lparam == 0 { return 0; }
+            // lpCreateParams — первый член CREATESTRUCTW.
+            let ptr = *(lparam as *const *const WindowState<T>);
+            if ptr.is_null() { return 0; }
+            Rc::increment_strong_count(ptr);
+            SetLastError(0);
+            let old = SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
+            if old == 0 && GetLastError() != 0 {
+                drop(Rc::from_raw(ptr));
+                return 0;
+            }
+            let result = DefWindowProcW(hwnd, msg, wparam, lparam);
+            if result == 0 { detach::<T>(hwnd); }
+            return result;
+        }
+        if msg == WM_NCDESTROY {
+            detach::<T>(hwnd);
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        }
+        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const WindowState<T>;
+        if ptr.is_null() {
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        }
+        Rc::increment_strong_count(ptr);
+        let slot = Rc::from_raw(ptr);
+        if msg == WM_DESTROY {
+            if slot.quit_on_destroy { PostQuitMessage(0); }
+            return 0;
+        }
+        let result = match slot.data.try_borrow_mut() {
+            Ok(mut state) => handler(hwnd, msg, wparam, lparam, &mut *state),
+            Err(_) => {
+                // Синхронные уведомления от собственных контролов не должны
+                // снова запускать команду. Изменение размеров, paint и close
+                // коалесцируются до окончания внешней обработки.
+                match msg {
+                    WM_PAINT => { slot.repaint.set(true); ValidateRect(hwnd, null()); 0 }
+                    WM_SIZE => { slot.resize.set(true); 0 }
+                    WM_CLOSE => { slot.close.set(true); 0 }
+                    WM_COMMAND | WM_KEYDOWN | WM_MOUSEMOVE | WM_MOUSEWHEEL
+                    | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN | WM_MBUTTONUP => 0,
+                    _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+                }
+            }
+        };
+        // При вложенном callback внешнее заимствование ещё активно.
+        if slot.data.try_borrow().is_ok() { slot.flush(hwnd); }
+        result
+    }
+
+    #[cfg(test)]
+    mod state_tests {
+        use super::*;
+        #[test]
+        fn nested_mutation_is_rejected_and_owner_survives() {
+            let slot = WindowState::new(42, false);
+            let window = Rc::clone(&slot);
+            let mut data = slot.data.borrow_mut();
+            assert!(window.data.try_borrow_mut().is_err());
+            window.repaint.set(true);
+            *data += 1;
+            drop(data);
+            drop(window);
+            assert_eq!(*slot.data.borrow(), 43);
+            assert!(slot.repaint.get());
+        }
     }
 
     impl App {
@@ -813,10 +928,43 @@ mod app {
 
     // ----------------------------------------------------------- drawing
 
+    struct PaintSession { hwnd: Hwnd, ps: PaintStruct, hdc: Hdc }
+    impl PaintSession {
+        unsafe fn begin(hwnd: Hwnd) -> Option<Self> {
+            let mut ps: PaintStruct = std::mem::zeroed();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            if hdc.is_null() { None } else { Some(Self { hwnd, ps, hdc }) }
+        }
+    }
+    impl Drop for PaintSession {
+        fn drop(&mut self) { unsafe { EndPaint(self.hwnd, &self.ps); } }
+    }
+
+    struct GdiOwned(*mut c_void);
+    impl Drop for GdiOwned {
+        fn drop(&mut self) { if !self.0.is_null() { unsafe { DeleteObject(self.0); } } }
+    }
+    struct Selected { hdc: Hdc, old: *mut c_void }
+    impl Selected {
+        unsafe fn new(hdc: Hdc, object: *mut c_void) -> Option<Self> {
+            if object.is_null() { return None; }
+            let old = SelectObject(hdc, object);
+            if old.is_null() || old as isize == -1 { None } else { Some(Self { hdc, old }) }
+        }
+    }
+    impl Drop for Selected {
+        fn drop(&mut self) { unsafe { SelectObject(self.hdc, self.old); } }
+    }
+    struct Accelerator(*mut c_void);
+    impl Drop for Accelerator {
+        fn drop(&mut self) { if !self.0.is_null() { unsafe { DestroyAcceleratorTable(self.0); } } }
+    }
+
     struct Gfx {
         hdc: Hdc,
-        font: Hfont,
-        font_bold: Hfont,
+        font: GdiOwned,
+        font_bold: GdiOwned,
+        old_bk: i32,
         scale: f64,
     }
 
@@ -832,25 +980,26 @@ mod app {
             let font_bold = CreateFontW(
                 h2, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 5, 0, face2.as_ptr(),
             );
-            SetBkMode(hdc, TRANSPARENT);
+            let old_bk = SetBkMode(hdc, TRANSPARENT);
             Gfx {
                 hdc,
-                font,
-                font_bold,
+                font: GdiOwned(font),
+                font_bold: GdiOwned(font_bold),
+                old_bk,
                 scale,
             }
         }
 
         unsafe fn text(&self, x: i32, y: i32, s: &str, color: u32, bold: bool) {
             let w = wide(s);
-            SelectObject(self.hdc, if bold { self.font_bold } else { self.font });
+            let _font = Selected::new(self.hdc, if bold { self.font_bold.0 } else { self.font.0 });
             SetTextColor(self.hdc, color);
             TextOutW(self.hdc, x, y, w.as_ptr(), (w.len() - 1) as i32);
         }
 
         unsafe fn text_w(&self, s: &str) -> i32 {
             let w = wide(s);
-            SelectObject(self.hdc, self.font);
+            let _font = Selected::new(self.hdc, self.font.0);
             let mut size = Size { cx: 0, cy: 0 };
             GetTextExtentPoint32W(self.hdc, w.as_ptr(), (w.len() - 1) as i32, &mut size);
             size.cx
@@ -858,7 +1007,7 @@ mod app {
 
         unsafe fn text_center(&self, cx: i32, y: i32, s: &str, color: u32) {
             let w = wide(s);
-            SelectObject(self.hdc, self.font);
+            let _font = Selected::new(self.hdc, self.font.0);
             let mut size = Size { cx: 0, cy: 0 };
             GetTextExtentPoint32W(self.hdc, w.as_ptr(), (w.len() - 1) as i32, &mut size);
             SetTextColor(self.hdc, color);
@@ -866,44 +1015,35 @@ mod app {
         }
 
         unsafe fn line(&self, x1: i32, y1: i32, x2: i32, y2: i32, width: i32, color: u32) {
-            let pen = CreatePen(0, width, color);
-            let old = SelectObject(self.hdc, pen);
+            let pen = GdiOwned(CreatePen(0, width, color));
+            let Some(_selected) = Selected::new(self.hdc, pen.0) else { return; };
             MoveToEx(self.hdc, x1, y1, null_mut());
             LineTo(self.hdc, x2, y2);
-            SelectObject(self.hdc, old);
-            DeleteObject(pen);
         }
 
         unsafe fn fill(&self, r: Rect, color: u32) {
-            let brush = CreateSolidBrush(color);
-            FillRect(self.hdc, &r, brush);
-            DeleteObject(brush);
+            let brush = GdiOwned(CreateSolidBrush(color));
+            if !brush.0.is_null() { FillRect(self.hdc, &r, brush.0); }
         }
 
         unsafe fn frame(&self, r: Rect, color: u32) {
-            let brush = CreateSolidBrush(color);
-            FrameRect(self.hdc, &r, brush);
-            DeleteObject(brush);
+            let brush = GdiOwned(CreateSolidBrush(color));
+            if !brush.0.is_null() { FrameRect(self.hdc, &r, brush.0); }
         }
 
         unsafe fn round_rect(&self, r: Rect, fill: u32, frame: u32, radius: i32) {
-            let brush = CreateSolidBrush(fill);
-            let pen = CreatePen(0, 1, frame);
-            let old_b = SelectObject(self.hdc, brush);
-            let old_p = SelectObject(self.hdc, pen);
+            let brush = GdiOwned(CreateSolidBrush(fill));
+            let pen = GdiOwned(CreatePen(0, 1, frame));
+            let Some(_b) = Selected::new(self.hdc, brush.0) else { return; };
+            let Some(_p) = Selected::new(self.hdc, pen.0) else { return; };
             RoundRect(self.hdc, r.left, r.top, r.right, r.bottom, radius, radius);
-            SelectObject(self.hdc, old_b);
-            SelectObject(self.hdc, old_p);
-            DeleteObject(brush);
-            DeleteObject(pen);
         }
     }
 
     impl Drop for Gfx {
         fn drop(&mut self) {
             unsafe {
-                DeleteObject(self.font);
-                DeleteObject(self.font_bold);
+                if self.old_bk != 0 { SetBkMode(self.hdc, self.old_bk); }
             }
         }
     }
@@ -1258,13 +1398,12 @@ mod app {
         }
     }
 
-    unsafe fn paint(hwnd: Hwnd) {
-        let mut ps: PaintStruct = std::mem::zeroed();
-        let hdc = BeginPaint(hwnd, &mut ps);
+    unsafe fn paint(hwnd: Hwnd, app: &App) {
+        let Some(paint) = PaintSession::begin(hwnd) else { return; };
+        let hdc = paint.hdc;
         let mut client = Rect::default();
         GetClientRect(hwnd, &mut client);
 
-        let app = app();
         let g = Gfx::new(hdc, 1.0);
 
         g.fill(client, COL_BG);
@@ -1323,7 +1462,7 @@ mod app {
 
         draw_info_new(&g, app, info_area);
         draw_bottom(&g, app, mnemonic_area);
-        let _ = EndPaint(hwnd, &ps);
+
     }
 
     unsafe fn draw_mnemonics(g: &Gfx, app: &App, area: Rect) {
@@ -1408,13 +1547,12 @@ mod app {
         jump_to_rung(app, rung);
     }
 
-    unsafe fn on_click(hwnd: Hwnd, x: i32, y: i32) {
+    unsafe fn on_click(hwnd: Hwnd, app: &mut App, x: i32, y: i32) {
         let mut client = Rect::default();
         GetClientRect(hwnd, &mut client);
-        if handle_panel_click(hwnd, x, y, client) {
+        if handle_panel_click(hwnd, app, x, y, client) {
             return;
         }
-        let app = app();
         let bottom_top = client.bottom - app.bottom_h;
         let ladder_area = Rect::new(app.left_w, TOOLBAR_H, client.right - app.right_w, bottom_top);
         if let Some(command) = zoom_hit(ladder_area, x, y) {
@@ -1519,10 +1657,8 @@ mod app {
     // --------------------------------------------------------- window proc
 
 
-    /// Дочерние элементы создаются после окна, а не в WM_CREATE:
-    /// так создание окна не зависит от их сообщений.
-    unsafe fn create_children(hwnd: Hwnd) {
-        let app = app();
+    /// Дочерние элементы принадлежат родительскому окну; вложенные уведомления защищены dispatch.
+    unsafe fn create_children(hwnd: Hwnd, app: &mut App) -> bool {
                 let instance = GetModuleHandleW(null());
                 let edit = CreateWindowExW(
                     0,
@@ -1558,28 +1694,30 @@ mod app {
                     instance,
                     null_mut(),
                 );
+                if edit.is_null() || list.is_null() { return false; }
                 app.edit = edit;
                 app.list = list;
                 let font = GetStockObject(17); // DEFAULT_GUI_FONT: без CreateFontW
                 SendMessageW(list, 0x0030, font as usize, 1);
                 SendMessageW(edit, 0x0030, font as usize, 1);
-    }
-
-    unsafe extern "system" fn create_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
-        DefWindowProcW(h, m, w, l)
+                true
     }
 
     unsafe extern "system" fn window_proc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+        dispatch(hwnd, msg, wparam, lparam, main_message)
+    }
+
+    unsafe fn main_message(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize, app: &mut App) -> isize {
         match msg {
             WM_CREATE => {
-                let app = app();
                 app.hwnd = hwnd;
+                if !create_children(hwnd, app) { return -1; }
+                rebuild_menu(hwnd);
                 0
             }
             WM_SIZE => {
                 let mut client = Rect::default();
                 GetClientRect(hwnd, &mut client);
-                let app = app();
                 if !app.edit.is_null() {
                     SetWindowPos(app.edit, null_mut(), 62, 10, 300, 26, 0);
                 }
@@ -1592,7 +1730,7 @@ mod app {
                 0
             }
             WM_PAINT => {
-                paint(hwnd);
+                paint(hwnd, app);
                 0
             }
             WM_MOUSEWHEEL => {
@@ -1602,7 +1740,6 @@ mod app {
                     y: ((lparam >> 16) & 0xffff) as i16 as i32,
                 };
                 ScreenToClient(hwnd, &mut pt);
-                let app = app();
                 let mut client = Rect::default();
                 GetClientRect(hwnd, &mut client);
                 let bottom_top = client.bottom - app.bottom_h;
@@ -1652,7 +1789,6 @@ mod app {
                 0
             }
             WM_MOUSEMOVE => {
-                let app = app();
                 if app.panning {
                     let x = (lparam & 0xffff) as i16 as i32;
                     let y = ((lparam >> 16) & 0xffff) as i16 as i32;
@@ -1681,7 +1817,6 @@ mod app {
                 0
             }
             WM_MBUTTONDOWN => {
-                let app = app();
                 app.panning = true;
                 app.drag_point = (
                     (lparam & 0xffff) as i16 as i32,
@@ -1691,13 +1826,11 @@ mod app {
                 0
             }
             WM_MBUTTONUP => {
-                let app = app();
                 app.panning = false;
                 ReleaseCapture();
                 0
             }
             WM_LBUTTONUP => {
-                let app = app();
                 if app.drag.take().is_some() {
                     ReleaseCapture();
                     InvalidateRect(hwnd, null(), 1);
@@ -1706,7 +1839,6 @@ mod app {
             }
             WM_LBUTTONDOWN => {
                 {
-                    let app = app();
                     let x = (lparam & 0xffff) as i16 as i32;
                     let y = ((lparam >> 16) & 0xffff) as i16 as i32;
                     let mut client = Rect::default();
@@ -1729,13 +1861,12 @@ mod app {
                         }
                     }
                 }
-                on_click(hwnd, (lparam & 0xffff) as i16 as i32, ((lparam >> 16) & 0xffff) as i16 as i32);
+                on_click(hwnd, app, (lparam & 0xffff) as i16 as i32, ((lparam >> 16) & 0xffff) as i16 as i32);
                 0
             }
             WM_COMMAND => {
                 let id = wparam & 0xffff;
                 let code = (wparam >> 16) & 0xffff;
-                let app = app();
                 if id == ID_FIND as usize {
                     run_search(app);
                     InvalidateRect(hwnd, null(), 1);
@@ -1770,7 +1901,7 @@ mod app {
                             load_file(app, &path);
                         }
                     }
-                    CMD_EXIT => PostQuitMessage(0),
+                    CMD_EXIT => { DestroyWindow(hwnd); }
                     CMD_FIND => {
                         SetFocus(app.edit);
                     }
@@ -1907,7 +2038,6 @@ mod app {
                 0
             }
             WM_KEYDOWN => {
-                let app = app();
                 match wparam {
                     0x70 => show_library(hwnd, app.lang),
                     0x76 => {
@@ -1937,10 +2067,6 @@ mod app {
             }
             WM_VSCROLL => {
                 let _ = wparam;
-                0
-            }
-            WM_DESTROY => {
-                PostQuitMessage(0);
                 0
             }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -2388,8 +2514,7 @@ mod app {
     }
 
     /// Клик по нижним вкладкам, таблице сигналов и переключателю языка.
-    unsafe fn handle_panel_click(hwnd: Hwnd, x: i32, y: i32, client: Rect) -> bool {
-        let app = app();
+    unsafe fn handle_panel_click(hwnd: Hwnd, app: &mut App, x: i32, y: i32, client: Rect) -> bool {
         let bottom_top = client.bottom - app.bottom_h;
         let area = Rect::new(0, bottom_top, client.right - app.right_w, client.bottom);
         if area.contains(x, y) {
@@ -2716,10 +2841,13 @@ mod app {
         text: String,
     }
 
-    static mut DLG: *mut DlgState = null_mut();
-    static mut DLG_REGISTERED: bool = false;
+    thread_local! { static DLG_REGISTERED: Cell<bool> = const { Cell::new(false) }; }
 
     unsafe extern "system" fn dlg_proc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+        dispatch(hwnd, msg, wparam, lparam, dialog_message)
+    }
+
+    unsafe fn dialog_message(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize, state: &mut DlgState) -> isize {
         match msg {
             WM_CREATE => {
                 let instance = GetModuleHandleW(null());
@@ -2765,13 +2893,11 @@ mod app {
                     instance,
                     null_mut(),
                 );
-                (*DLG).edit = edit;
-                let mut buffer: Vec<u16> = (*DLG).text.encode_utf16().chain(std::iter::once(0)).collect();
+                if edit.is_null() || _ok.is_null() || _cancel.is_null() { return -1; }
+                state.edit = edit;
+                let mut buffer: Vec<u16> = state.text.encode_utf16().chain(std::iter::once(0)).collect();
                 SetWindowTextW(edit, buffer.as_mut_ptr());
-                let face = wide("Consolas");
-                let font = CreateFontW(
-                    -15, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 5, 0, face.as_ptr(),
-                );
+                let font = GetStockObject(17); // системный, не принадлежит окну
                 SendMessageW(edit, 0x0030, font as usize, 1);
                 SetFocus(edit);
                 0
@@ -2780,12 +2906,12 @@ mod app {
                 let id = wparam & 0xffff;
                 if id == ID_DLG_OK as usize {
                     let mut buffer = [0u16; 1024];
-                    let len = GetWindowTextW((*DLG).edit, buffer.as_mut_ptr(), buffer.len() as i32);
-                    (*DLG).text = String::from_utf16_lossy(&buffer[..len.max(0) as usize]);
-                    (*DLG).done = true;
+                    let len = GetWindowTextW(state.edit, buffer.as_mut_ptr(), buffer.len() as i32);
+                    state.text = String::from_utf16_lossy(&buffer[..len.max(0) as usize]);
+                    state.done = true;
                     DestroyWindow(hwnd);
                 } else if id == ID_DLG_CANCEL as usize {
-                    (*DLG).done = false;
+                    state.done = false;
                     DestroyWindow(hwnd);
                 }
                 0
@@ -2800,7 +2926,7 @@ mod app {
 
     unsafe fn prompt_text(owner: Hwnd, title: &str, initial: &str) -> Option<String> {
         let instance = GetModuleHandleW(null());
-        if !DLG_REGISTERED {
+        if !DLG_REGISTERED.with(Cell::get) {
             let class = wide("CioprgNoteDlg");
             let wc = WndClassExW {
                 cb_size: std::mem::size_of::<WndClassExW>() as u32,
@@ -2816,15 +2942,17 @@ mod app {
                 class_name: class.as_ptr(),
                 icon_small: null_mut(),
             };
-            RegisterClassExW(&wc);
-            DLG_REGISTERED = true;
+            if RegisterClassExW(&wc) == 0 && GetLastError() != 1410 {
+                message(owner, "Не удалось зарегистрировать окно комментария", true);
+                return None;
+            }
+            DLG_REGISTERED.with(|flag| flag.set(true));
         }
-        let state = Box::into_raw(Box::new(DlgState {
+        let state = WindowState::new(DlgState {
             edit: null_mut(),
             done: false,
             text: initial.to_string(),
-        }));
-        DLG = state;
+        }, false);
         let dlg = CreateWindowExW(
             0x0000_0001, // WS_EX_DLGMODALFRAME
             wide("CioprgNoteDlg").as_ptr(),
@@ -2837,8 +2965,12 @@ mod app {
             owner,
             null_mut(),
             instance,
-            null_mut(),
+            Rc::as_ptr(&state) as *mut c_void,
         );
+        if dlg.is_null() {
+            message(owner, "Не удалось открыть окно комментария", true);
+            return None;
+        }
         EnableWindow(owner, 0);
         let mut msg: Msg = std::mem::zeroed();
         while IsWindow(dlg) != 0 {
@@ -2859,14 +2991,8 @@ mod app {
         }
         EnableWindow(owner, 1);
         SetFocus(owner);
-        let result = if (*DLG).done {
-            Some((*DLG).text.clone())
-        } else {
-            None
-        };
-        drop(Box::from_raw(DLG));
-        DLG = null_mut();
-        result
+        let state = state.data.borrow();
+        if state.done { Some(state.text.clone()) } else { None }
     }
 
 
@@ -2884,7 +3010,7 @@ mod app {
         sel: usize,
     }
 
-    static mut LIB: *mut LibState = null_mut();
+    thread_local! { static LIB_WINDOW: Cell<Hwnd> = const { Cell::new(null_mut()) }; }
 
     unsafe fn lib_rebuild(state: &mut LibState) {
         let needle = state.filter.to_lowercase();
@@ -2968,15 +3094,14 @@ mod app {
         }
     }
 
-    unsafe fn lib_paint(hwnd: Hwnd) {
-        let mut ps: PaintStruct = std::mem::zeroed();
-        let hdc = BeginPaint(hwnd, &mut ps);
+    unsafe fn lib_paint(hwnd: Hwnd, state: &LibState) {
+        let Some(paint) = PaintSession::begin(hwnd) else { return; };
+        let hdc = paint.hdc;
         let mut client = Rect::default();
         GetClientRect(hwnd, &mut client);
         let g = Gfx::new(hdc, 1.0);
         g.fill(client, COL_BG);
 
-        let state = &*LIB;
         let left = 396;
         let detail = Rect::new(left, 0, client.right, client.bottom);
         g.fill(detail, COL_PANEL);
@@ -2995,7 +3120,7 @@ mod app {
 
         let Some(idx) = state.items.get(state.sel).copied() else {
             g.text(x, y, "Ничего не найдено", COL_DIM, false);
-            let _ = EndPaint(hwnd, &ps);
+
             return;
         };
         let info = &instr::all()[idx];
@@ -3026,10 +3151,16 @@ mod app {
         y += 6;
         let _ = draw_paragraph(&g, x, y, w, &wrap(info.source, 60), COL_DIM);
 
-        let _ = EndPaint(hwnd, &ps);
     }
 
     unsafe extern "system" fn lib_proc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+        if msg == WM_NCDESTROY {
+            LIB_WINDOW.with(|window| { if window.get() == hwnd { window.set(null_mut()); } });
+        }
+        dispatch(hwnd, msg, wparam, lparam, library_message)
+    }
+
+    unsafe fn library_message(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize, state: &mut LibState) -> isize {
         match msg {
             WM_CREATE => {
                 let instance = GetModuleHandleW(null());
@@ -3075,33 +3206,31 @@ mod app {
                     instance,
                     null_mut(),
                 );
-                let face = wide("Consolas");
-                let font = CreateFontW(
-                    -15, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 5, 0, face.as_ptr(),
-                );
+                if edit.is_null() || list.is_null() || _btn.is_null() { return -1; }
+                let font = GetStockObject(17); // системный, не удаляется
                 SendMessageW(list, 0x0030, font as usize, 1);
                 SendMessageW(edit, 0x0030, font as usize, 1);
-                (*LIB).list = list;
-                (*LIB).edit = edit;
-                lib_rebuild(&mut *LIB);
+                state.hwnd = hwnd;
+                state.list = list;
+                state.edit = edit;
+                lib_rebuild(state);
                 0
             }
             WM_SIZE => {
                 let mut client = Rect::default();
                 GetClientRect(hwnd, &mut client);
-                let state = &*LIB;
+                if state.list.is_null() { return 0; }
                 SetWindowPos(state.list, null_mut(), 0, 46, 392, (client.bottom - 46).max(50), 0);
                 InvalidateRect(hwnd, null(), 1);
                 0
             }
             WM_PAINT => {
-                lib_paint(hwnd);
+                lib_paint(hwnd, state);
                 0
             }
             WM_COMMAND => {
                 let id = wparam & 0xffff;
                 let code = (wparam >> 16) & 0xffff;
-                let state = &mut *LIB;
                 if id == 3001 {
                     state.lang = match state.lang {
                         Lang::Ru => Lang::En,
@@ -3127,19 +3256,20 @@ mod app {
                 }
                 0
             }
-            WM_DESTROY => {
-                LIB = null_mut();
-                0
-            }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
     }
 
     pub unsafe fn show_library(owner: Hwnd, lang: Lang) {
-        if !LIB.is_null() {
-            ShowWindow((*LIB).hwnd, SW_SHOW);
-            SetFocus((*LIB).hwnd);
-            return;
+        let _ = open_library(owner, lang);
+    }
+
+    unsafe fn open_library(owner: Hwnd, lang: Lang) -> Hwnd {
+        let existing = LIB_WINDOW.with(Cell::get);
+        if !existing.is_null() && IsWindow(existing) != 0 {
+            ShowWindow(existing, SW_SHOW);
+            SetFocus(existing);
+            return existing;
         }
         let instance = GetModuleHandleW(null());
         let class = wide(LIB_CLASS);
@@ -3157,8 +3287,11 @@ mod app {
             class_name: class.as_ptr(),
             icon_small: null_mut(),
         };
-        RegisterClassExW(&wc);
-        let state = Box::into_raw(Box::new(LibState {
+        if RegisterClassExW(&wc) == 0 && GetLastError() != 1410 {
+            message(owner, "Не удалось зарегистрировать библиотеку инструкций", true);
+            return null_mut();
+        }
+        let state = WindowState::new(LibState {
             hwnd: null_mut(),
             list: null_mut(),
             edit: null_mut(),
@@ -3166,8 +3299,7 @@ mod app {
             filter: String::new(),
             items: Vec::new(),
             sel: 0,
-        }));
-        LIB = state;
+        }, owner.is_null());
         let hwnd = CreateWindowExW(
             0,
             class.as_ptr(),
@@ -3180,10 +3312,15 @@ mod app {
             owner,
             null_mut(),
             instance,
-            null_mut(),
+            Rc::as_ptr(&state) as *mut c_void,
         );
-        (*state).hwnd = hwnd;
+        if hwnd.is_null() {
+            message(owner, "Не удалось открыть библиотеку инструкций", true);
+            return null_mut();
+        }
+        LIB_WINDOW.with(|window| window.set(hwnd));
         ShowWindow(hwnd, SW_SHOW);
+        hwnd
     }
 
 
@@ -3199,7 +3336,13 @@ mod app {
             prev(info);
         }));
         unsafe {
-            let app = Box::into_raw(Box::new(App {
+            if arguments.iter().any(|a| a == "--library") {
+                let hwnd = open_library(null_mut(), Lang::Ru);
+                if hwnd.is_null() { std::process::exit(2); }
+                message_loop(hwnd, null_mut());
+                return;
+            }
+            let state = WindowState::new(App {
                 hwnd: null_mut(),
                 edit: null_mut(),
                 list: null_mut(),
@@ -3241,18 +3384,14 @@ mod app {
                 hits_scroll: 0,
                 sort: SortMode::Address,
                 filter: KindFilter::All,
-            }));
-            APP = app;
+            }, true);
 
             let instance = GetModuleHandleW(null());
             let class_name = wide(CLASS_NAME);
             let cursor = LoadCursorW(null_mut(), 32512usize as *const u16);
-            unsafe extern "system" fn stub_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
-                DefWindowProcW(h, m, w, l)
-            }
             let wc = WndClassW {
                 style: 0x0002 | 0x0001,
-                lpfn_wnd_proc: Some(create_proc),
+                lpfn_wnd_proc: Some(window_proc),
                 cb_cls_extra: 0,
                 cb_wnd_extra: 0,
                 h_instance: instance,
@@ -3268,7 +3407,6 @@ mod app {
                 std::process::exit(2);
             }
 
-            let library_only = arguments.iter().any(|a| a == "--library");
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
@@ -3281,27 +3419,14 @@ mod app {
                 null_mut(),
                 null_mut(),
                 instance,
-                app as *mut c_void,
+                Rc::as_ptr(&state) as *mut c_void,
             );
             if hwnd.is_null() {
                 let code = GetLastError();
                 message(null_mut(), &format!("CreateWindowExW: ошибка Win32 {}", code), true);
                 std::process::exit(2);
             }
-            SetWindowLongPtrW(hwnd, -4, window_proc as isize); // GWLP_WNDPROC
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, app as isize);
-            (*app).hwnd = hwnd;
-
-            create_children(hwnd);
-            rebuild_menu(hwnd);
-            if library_only {
-                show_library(hwnd, Lang::Ru);
-            } else {
-                ShowWindow(hwnd, SW_SHOW);
-                UpdateWindow(hwnd);
-                InvalidateRect(hwnd, null(), 1);
-            }
-
+            // Все дочерние окна созданы в WM_CREATE.
             // Первый аргумент-файл: любой существующий файл, кроме самого exe
             // (имя может прийти из проводника, drag&drop или командной строки).
             let exe_path = std::env::current_exe().ok();
@@ -3312,16 +3437,22 @@ mod app {
             }) {
                 let path = PathBuf::from(file);
                 if path.is_file() {
-                    load_file(&mut *app, &path);
+                    load_file(&mut state.data.borrow_mut(), &path);
                 }
             }
             if let Some(pos) = arguments.iter().position(|a| a == "--rung") {
                 if let Some(n) = arguments.get(pos + 1).and_then(|v| v.parse::<usize>().ok()) {
-                    if n >= 1 && n <= (*app).entries.len() {
-                        select_entry(&mut *app, n - 1);
+                    let mut app = state.data.borrow_mut();
+                    if n >= 1 && n <= app.entries.len() {
+                        select_entry(&mut app, n - 1);
                     }
                 }
             }
+
+            state.flush(hwnd);
+            ShowWindow(hwnd, SW_SHOW);
+            UpdateWindow(hwnd);
+            InvalidateRect(hwnd, null(), 1);
 
             let accels = [
                 Accel { f_virt: FVIRTKEY | FCONTROL, key: b'O' as u16, cmd: CMD_OPEN as u16 },
@@ -3342,21 +3473,25 @@ mod app {
                 Accel { f_virt: FVIRTKEY, key: 0x77, cmd: CMD_TAB_SIG as u16 },
                 Accel { f_virt: FVIRTKEY, key: 0x78, cmd: CMD_TAB_SRCH as u16 },
             ];
-            let accel_table = CreateAcceleratorTableW(accels.as_ptr(), accels.len() as i32);
-
-            let mut msg: Msg = std::mem::zeroed();
-            loop {
-                let result = GetMessageW(&mut msg, null_mut(), 0, 0);
-                if result == 0 { break; }
-                if result == -1 {
-                    let code = GetLastError();
-                    message(hwnd, &format!("GetMessageW: ошибка Win32 {}", code), true);
-                    std::process::exit(2);
-                }
-                if accel_table.is_null() || TranslateAcceleratorW(hwnd, accel_table, &msg) == 0 {
-                    TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
+            let accel_table = Accelerator(CreateAcceleratorTableW(accels.as_ptr(), accels.len() as i32));
+            message_loop(hwnd, accel_table.0);
+            if IsWindow(hwnd) != 0 { DestroyWindow(hwnd); }
+        }
+    }
+    unsafe fn message_loop(hwnd: Hwnd, accel_table: *mut c_void) {
+        let mut msg: Msg = std::mem::zeroed();
+        loop {
+            let result = GetMessageW(&mut msg, null_mut(), 0, 0);
+            if result == 0 { break; }
+            if result == -1 {
+                let code = GetLastError();
+                message(hwnd, &format!("GetMessageW: ошибка Win32 {}", code), true);
+                if IsWindow(hwnd) != 0 { DestroyWindow(hwnd); }
+                std::process::exit(2);
+            }
+            if accel_table.is_null() || TranslateAcceleratorW(hwnd, accel_table, &msg) == 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
             }
         }
     }
