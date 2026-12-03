@@ -46,3 +46,38 @@ fn cli_help_contains_quoted_search_example() {
     let help = String::from_utf8(output.stdout).unwrap();
     assert!(help.contains("ladder find CIOPRG.LST \"text:65535\""));
 }
+
+#[test]
+fn html_exports_canonical_keys_for_all_address_modes() {
+    // Leading zero aliases, word/bit separation and covered bits.
+    let p = parser::parse("/CIOPRG YAS\n//NAME TEST\nPART 1\nSTR #00100\nMOV W#30010,M001\nSTR #10010\nMOV M1,M002\nEND\n");
+    let index = Index::build(&p);
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert!(index.warnings.is_empty(), "{:?}", index.warnings);
+    let page = html::render(&p, "canonical.lst");
+    let cards: Vec<_> = page.lines().filter(|line| line.starts_with("<article class=\"rung\"")).collect();
+    assert_eq!(cards.len(), 2);
+    for (query, attr, key) in [
+        ("addr:#00100", "data-addr", "00100"),
+        ("addr:100", "data-addr", "00100"),
+        ("read:W#30010", "data-read", "W30010"),
+        ("read:W30010", "data-read", "W30010"),
+        ("read:#30027", "data-read", "30027"),
+        ("write:M001", "data-write", "M1"),
+        ("write:M1", "data-write", "M1"),
+        ("read:M001", "data-read", "M1"),
+        ("write:M002", "data-write", "M2"),
+        ("addr:M003", "data-addr", "M3"),
+    ] {
+        let expected: std::collections::BTreeSet<_> = search::run(&p, &index, query)
+            .iter().map(|hit| hit.rung).collect();
+        let prefix = format!("{attr}=\"");
+        let actual: std::collections::BTreeSet<_> = cards.iter().enumerate()
+            .filter(|(_, card)| card.split_once(&prefix).unwrap().1
+                .split_once('"').unwrap().0.split_whitespace().any(|v| v == key))
+            .map(|(n, _)| n + 1).collect();
+        assert_eq!(actual, expected, "{query}: {cards:?}");
+    }
+    assert!(cards[0].contains("data-write=\"M1\""));
+    assert!(cards[1].contains("data-write=\"M2\""));
+}

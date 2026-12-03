@@ -277,13 +277,16 @@ pub fn render(p: &Program, file: &str) -> String {
     let mut reads = addresses.clone();
     let mut writes = addresses.clone();
     for signal in index.iter() {
+        // Signal.addr preserves display spelling (M001, W#30010).
+        // HTML matching must use the same canonical key as Index::get.
+        let key = crate::signals::normalize(&signal.addr);
         for usage in &signal.uses {
-            addresses[usage.rung].insert(signal.addr.clone());
-            if matches!(usage.role,crate::instr::Role::Read|crate::instr::Role::ReadWrite) { reads[usage.rung].insert(signal.addr.clone()); }
-            if matches!(usage.role,crate::instr::Role::Write|crate::instr::Role::ReadWrite) { writes[usage.rung].insert(signal.addr.clone()); }
+            addresses[usage.rung].insert(key.clone());
+            if matches!(usage.role,crate::instr::Role::Read|crate::instr::Role::ReadWrite) { reads[usage.rung].insert(key.clone()); }
+            if matches!(usage.role,crate::instr::Role::Write|crate::instr::Role::ReadWrite) { writes[usage.rung].insert(key.clone()); }
         }
     }
-    let keys = index.iter().filter(|s|s.kind==crate::signals::Kind::Bit).map(|s|s.addr.as_str()).collect::<Vec<_>>().join(" ");
+    let keys = index.iter().filter(|s|s.kind==crate::signals::Kind::Bit).map(|s|crate::signals::normalize(&s.addr)).collect::<Vec<_>>().join(" ");
     let ops = crate::instr::all().iter().map(|i|i.op).collect::<Vec<_>>().join(" ");
     let _=writeln!(h,"<div id=\"search-index\" hidden data-bits=\"{}\" data-known=\"{}\"></div>",esc(&keys),esc(&ops));
     let diagnostics: Vec<&String> = p.warnings.iter().chain(index.warnings.iter()).collect();
