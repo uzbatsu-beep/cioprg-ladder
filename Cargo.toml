@@ -1,6 +1,6 @@
 [package]
 name = "cioprg-ladder"
-version = "0.15.2"
+version = "0.15.3"
 edition = "2021"
 description = "Reader and ladder viewer for YASKAWA YRC1000 CIOPRG.LST files"
 license = "MIT"
@@ -17,9 +17,7 @@ path = "src/bin/gui.rs"
 name = "cioprg_ladder"
 path = "src/lib.rs"
 
-# GUI держит состояние в static mut и берёт &mut на каждом шаге; при opt-level=3
-# компилятор использует это как алиасинг-UB, и часть данных «пропадает»
-# (пустой список цепей, схема за экраном). Для просмотрщика скорость не критична.
+# STAB-01B: оптимизированный кандидат, обязательная Windows-приёмка.
 [profile.release]
-opt-level = 0
+opt-level = 3
 lto = false
