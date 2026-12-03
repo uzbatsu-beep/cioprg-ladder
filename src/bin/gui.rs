@@ -540,6 +540,7 @@ mod app {
         scroll: i32,         // прокрутка области схемы, если не влезает
         hits: Vec<Hit>,
         hit_pos: Option<usize>,
+        source_line: Option<usize>,
         query: String,
         file: Option<PathBuf>,
         names: Names,
@@ -881,6 +882,9 @@ mod app {
         app.sel_param = None;
         app.hits.clear();
         app.hit_pos = None;
+        app.source_line = None;
+        app.hits_scroll = 0;
+        app.mn_scroll = 0;
         app.file = Some(path.to_path_buf());
         app.scroll = 0;
 
@@ -1481,6 +1485,8 @@ mod app {
             return;
         }
         app.sel = index;
+        app.source_line = None;
+        app.mn_scroll = 0;
         app.sel_prim = None;
         app.sel_param = None;
         app.scroll = 0;
@@ -1496,45 +1502,51 @@ mod app {
     }
 
     unsafe fn jump_to_rung(app: &mut App, rung_global: usize) {
-        if let Some(pos) = app.entries.iter().position(|_| false) {
-            let _ = pos;
-        }
         // global номер цепи == позиция в entries + 1
         if rung_global >= 1 && rung_global <= app.entries.len() {
             select_entry(app, rung_global - 1);
         }
     }
 
+    fn source_rows(rung: &cioprg_ladder::model::Rung) -> Vec<&cioprg_ladder::model::Instr> {
+        let mut rows:Vec<_>=rung.instrs.iter().chain(rung.condition_instrs.iter()).collect();
+        rows.sort_by_key(|i|i.line);
+        rows.dedup_by_key(|i|i.line);
+        rows
+    }
+    unsafe fn select_hit(app:&mut App,index:usize) {
+        let Some(hit)=app.hits.get(index).cloned() else {return};
+        app.hit_pos=Some(index);
+        jump_to_rung(app,hit.rung);
+        app.source_line=Some(hit.line);
+        app.mn_scroll=app.rung().and_then(|r|source_rows(r).iter().position(|i|i.line==hit.line)).unwrap_or(0) as i32;
+        let visible=((app.bottom_h-78)/18).max(1) as usize;
+        let start=app.hits_scroll.max(0) as usize;
+        if index<start {app.hits_scroll=index as i32;}
+        else if index>=start+visible {app.hits_scroll=(index+1-visible) as i32;}
+        InvalidateRect(app.hwnd,null(),1);
+    }
     unsafe fn run_search(app: &mut App) {
         let Some(program) = &app.program else { return };
         let Some(index) = &app.index else { return };
-        let mut buffer = [0u16; 512];
-        let len = GetWindowTextW(app.edit, buffer.as_mut_ptr(), buffer.len() as i32);
-        let query = String::from_utf16_lossy(&buffer[..len.max(0) as usize]);
-        app.query = query.clone();
-        app.hits = search::run(program, index, &query);
-        app.hit_pos = if app.hits.is_empty() { None } else { Some(0) };
-        if let Some(hit) = app.hits.first() {
-            jump_to_rung(app, hit.rung);
-        } else {
-            InvalidateRect(app.hwnd, null(), 1);
-        }
+        let mut buffer=vec![0u16;GetWindowTextLengthW(app.edit).max(0) as usize+1];
+        let len=GetWindowTextW(app.edit,buffer.as_mut_ptr(),buffer.len() as i32);
+        let query=String::from_utf16_lossy(&buffer[..len.max(0) as usize]);
+        app.query=query.clone();
+        app.hits=search::run(program,index,&query);
+        app.hits_scroll=0;
+        app.hit_pos=None;
+        app.source_line=None;
+        app.tab=Tab::Search;
+        if !app.hits.is_empty(){select_hit(app,0);}
+        InvalidateRect(app.hwnd,null(),1);
     }
-
-    unsafe fn step_hit(app: &mut App, delta: isize) {
-        if app.hits.is_empty() {
-            return;
-        }
-        let len = app.hits.len() as isize;
-        let next = match app.hit_pos {
-            Some(p) => (p as isize + delta).rem_euclid(len) as usize,
-            None => 0,
-        };
-        app.hit_pos = Some(next);
-        let rung = app.hits[next].rung;
-        jump_to_rung(app, rung);
+    unsafe fn step_hit(app:&mut App,delta:isize) {
+        if app.hits.is_empty(){return;}
+        let len=app.hits.len() as isize;
+        let next=match app.hit_pos {Some(p)=>(p as isize+delta).rem_euclid(len) as usize,None=>if delta<0{len as usize-1}else{0}};
+        select_hit(app,next);
     }
-
     unsafe fn on_click(hwnd: Hwnd, app: &mut App, x: i32, y: i32) {
         let mut client = Rect::default();
         GetClientRect(hwnd, &mut client);
@@ -1563,6 +1575,7 @@ mod app {
         if !area.contains(x, y) || area.w() <= 24 {
             return;
         }
+        app.source_line=None;
         match ladder_hit(hwnd,app,area,x,y) {
             Some((p,a)) if app.sel_prim==Some(p) && app.sel_param==a => {app.sel_prim=None;app.sel_param=None;}
             Some((p,a))=>{app.sel_prim=Some(p);app.sel_param=a;}
@@ -1746,7 +1759,7 @@ mod app {
                         }
                         Tab::Search => {
                             let total = app.hits.len() as i32;
-                            let visible = ((app.bottom_h - 60) / 18).max(1);
+                            let visible = ((app.bottom_h - 56) / 18).max(1);
                             app.hits_scroll =
                                 (app.hits_scroll + step).clamp(0, (total - visible).max(0));
                         }
@@ -2067,6 +2080,8 @@ mod app {
             return;
         }
         app.sel = index;
+        app.source_line = None;
+        app.mn_scroll = 0;
         app.sel_prim = None;
         app.sel_param = None;
         app.sig_scroll = 0;
@@ -2304,6 +2319,8 @@ mod app {
         if matches!(&target,NoteTarget::Signal(_)){
             AppendMenuW(menu,MF_SEPARATOR,0,null());
             AppendMenuW(menu,MF_STRING,4,wide("Найти использования").as_ptr());
+            AppendMenuW(menu,MF_STRING,6,wide("Найти чтения").as_ptr());
+            AppendMenuW(menu,MF_STRING,7,wide("Найти записи").as_ptr());
             AppendMenuW(menu,MF_STRING,5,wide("Копировать адрес").as_ptr());
         }
         let cmd=TrackPopupMenu(menu,0x0100|0x0080|0x0002,pos.x,pos.y,0,hwnd,null());
@@ -2311,7 +2328,7 @@ mod app {
         match cmd{
             1|2=>edit_note(app,target,false),
             3=>edit_note(app,target,true),
-            4=>if let NoteTarget::Signal(a)=target{SetWindowTextW(app.edit,wide(&a).as_ptr());app.tab=Tab::Search;app.hits_scroll=0;run_search(app);InvalidateRect(hwnd,null(),1);},
+            4|6|7=>if let NoteTarget::Signal(a)=target{let prefix=match cmd{6=>"read:",7=>"write:",_=>"addr:"};SetWindowTextW(app.edit,wide(&format!("{prefix}{a}")).as_ptr());run_search(app);},
             5=>if let NoteTarget::Signal(a)=target{copy_address(hwnd,&a);},
             _=>{}
         }
@@ -2527,30 +2544,20 @@ mod app {
     }
 
     unsafe fn draw_hits(g: &Gfx, app: &App, area: Rect) {
-        if app.hits.is_empty() {
-            g.text(area.left, area.top, "Совпадений нет. Введите адрес или мнемонику и нажмите «Найти».", COL_DIM, false);
-            return;
+        let label=format!("{} совпадений · addr: / read: / write: / op: / text:",app.hits.len());
+        g.text(area.left,area.top,&label,COL_DIM,true);
+        if app.hits.is_empty() {g.text(area.left,area.top+20,"Введите запрос и нажмите Enter.",COL_DIM,false);return;}
+        let mut y=area.top+20;
+        let skip=app.hits_scroll.max(0) as usize;
+        for (i,hit) in app.hits.iter().enumerate().skip(skip) {
+            if y+16>area.bottom{break;}
+            let active=app.hit_pos==Some(i);
+            let section=app.program.as_ref().and_then(|p|p.sections.get(hit.section)).map(|s|s.title.as_str()).unwrap_or("?");
+            let text=format!("{} / {}   стр. {}   {}   {}",section,hit.rung_index,hit.line,hit.kind.ru(),hit.what);
+            if active{g.fill(Rect::new(area.left,y,area.right,y+17),COL_HILITE);}
+            g.text(area.left,y,&text,if active{COL_ACCENT}else{COL_TEXT},active);
+            y+=18;
         }
-        let mut y = area.top;
-        let skip = app.hits_scroll.max(0) as usize;
-        let visible = ((area.bottom - area.top) / 18).max(1) as usize;
-        for (i, hit) in app.hits.iter().enumerate().skip(skip).take(visible) {
-            if y + 16 > area.bottom {
-                break;
-            }
-            let active = app.hit_pos == Some(i);
-            let text = format!(
-                "{:>4}  {:<10} {}  (строка {})",
-                hit.rung_index,
-                hit.kind.ru(),
-                hit.what,
-                hit.line
-            );
-            g.text(area.left, y, &text, if active { COL_ACCENT } else { COL_TEXT }, active);
-            y += 18;
-        }
-        let info = format!("{} совпадений · F3 / Shift+F3", app.hits.len());
-        g.text(area.right - g.text_w(&info) - 4, area.bottom - 16, &info, COL_DIM, false);
     }
 
     /// Клик по нижним вкладкам, таблице сигналов и переключателю языка.
@@ -2584,12 +2591,9 @@ mod app {
                         return true;
                     }
                 }
-                Tab::Search if y >= content_top => {
-                    let row = ((y - content_top) / 18) as usize + app.hits_scroll.max(0) as usize;
-                    if let Some(hit) = app.hits.get(row).cloned() {
-                        app.hit_pos = Some(row);
-                        jump_to_rung(app, hit.rung);
-                    }
+                Tab::Search if y >= content_top+20 && y+16<=area.bottom-4 => {
+                    let row=((y-content_top-20)/18) as usize+app.hits_scroll.max(0) as usize;
+                    select_hit(app,row);
                     return true;
                 }
                 _ => {}
@@ -2607,21 +2611,21 @@ mod app {
             return;
         };
         // мнемоника, относящаяся к выбранному на схеме элементу
-        let active = app.sel_prim.and_then(|i| instruction_of(app, i));
+        let active = app.sel_prim.and_then(|i| instruction_of(app, i)).and_then(|i|rung.instrs.get(i)).map(|i|i.line).or(app.source_line);
         let mut y = area.top;
         let skip = app.mn_scroll.max(0) as usize;
-        for (i, instr) in rung.instrs.iter().enumerate().skip(skip) {
+        for instr in source_rows(rung).into_iter().skip(skip) {
             if y + 16 > area.bottom {
                 break;
             }
-            let on = active == Some(i);
+            let on = active == Some(instr.line);
             if on {
                 g.fill(Rect::new(area.left - 4, y - 2, area.right, y + 15), COL_HILITE);
             }
             g.text(
                 area.left,
                 y,
-                &format!("{:>3}  {}", i + 1, instr.raw),
+                &format!("{:>5}  {}", instr.line, instr.raw),
                 if on { COL_ACCENT } else { COL_TEXT },
                 on,
             );
@@ -3381,6 +3385,7 @@ mod app {
                 scroll: 0,
                 hits: Vec::new(),
                 hit_pos: None,
+                source_line: None,
                 query: String::new(),
                 file: None,
                 names: Names::default(),

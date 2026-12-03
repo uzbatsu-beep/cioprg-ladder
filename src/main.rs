@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use cioprg_ladder::model::{Out, Program, Rung};
+use cioprg_ladder::model::Program;
 use cioprg_ladder::{ascii, check, html, selftest};
 
 fn main() -> ExitCode {
@@ -68,6 +68,8 @@ fn usage() {
   ladder open CIOPRG.LST
   ladder find CIOPRG.LST 70025
   ladder find CIOPRG.LST MOV M007
+  ladder find CIOPRG.LST write:M007
+  ladder find CIOPRG.LST "text:65535"
   ladder check CIOPRG.LST
 
 Обозначения в приложении: | | — НО контакт, |/| — НЗ контакт, ( ) — катушка,
@@ -177,87 +179,23 @@ fn cmd_open(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_find(args: &[String]) -> Result<(), String> {
-    let file = args
-        .first()
-        .cloned()
-        .ok_or_else(|| "не указан файл CIOPRG.LST".to_string())?;
-    let terms: Vec<String> = args[1..]
-        .iter()
-        .map(|t| t.trim().to_lowercase())
-        .filter(|t| !t.is_empty())
-        .collect();
-    if terms.is_empty() {
-        return Err("укажите значение для поиска, например: 70025, MOV, M007".to_string());
+    let file=args.first().ok_or_else(||"не указан файл CIOPRG.LST".to_string())?;
+    let terms:Vec<_>=args[1..].iter().map(|t|t.trim().to_string()).filter(|t|!t.is_empty()).collect();
+    if terms.is_empty(){return Err("укажите запрос: #70025, read:#70025, write:M010, op:MOV, text:фрагмент".into());}
+    let p=load(file)?;
+    let index=cioprg_ladder::signals::Index::build(&p);
+    let hits=cioprg_ladder::search::run_all(&p,&index,&terms);
+    println!("{} · поиск: {}",if p.header.name.is_empty(){file}else{&p.header.name},terms.join(" "));
+    println!("стр.   секция     сеть   роль             совпадение");
+    for h in &hits {
+        println!("{:<6} {:<10} {:>4}   {:<16} {}",h.line,p.sections[h.section].title,h.rung_index,h.kind.ru(),h.what);
     }
-    let p = load(&file)?;
-
-    let mut hits = 0usize;
-    println!(
-        "{} · поиск: {}",
-        if p.header.name.is_empty() { &file } else { &p.header.name },
-        terms.join(" ")
-    );
-    println!("{:<6} {:<9} {:>4}  {:<14} {}", "стр.", "секция", "#", "роль", "цепь");
-    for sec in &p.sections {
-        for r in &sec.rungs {
-            let text = r.search_text();
-            let op = r.out.op().to_lowercase();
-            if !terms.iter().all(|t| text.contains(t) || op.contains(t)) {
-                continue;
-            }
-            hits += 1;
-            println!(
-                "{:<6} {:<9} {:>4}  {:<14} {}",
-                r.line,
-                sec.title,
-                r.index,
-                describe(r, &terms),
-                ascii::rung_ascii(r)
-            );
-        }
-    }
-    if hits == 0 {
-        println!("совпадений нет");
-    } else {
-        println!("\nвсего цепей: {}", hits);
+    let count=hits.iter().map(|h|h.rung).collect::<std::collections::BTreeSet<_>>().len();
+    println!("совпадений: {} · сетей: {}",hits.len(),count);
+    if !p.warnings.is_empty() || !index.warnings.is_empty() {
+        eprintln!("ВНИМАНИЕ: неполный анализ; найденные ссылки не гарантируют полноту.");
     }
     Ok(())
-}
-
-/// Short note about how the rung uses the searched values.
-fn describe(r: &Rung, terms: &[String]) -> String {
-    let mut contacts = Vec::new();
-    if let Some(c) = &r.cond {
-        c.contacts(&mut contacts);
-    }
-    let mut parts: Vec<String> = Vec::new();
-    for t in terms {
-        let key = t.trim_start_matches('#');
-        for (bit, neg) in &contacts {
-            if bit.addr == key {
-                let s = if *neg { "НЗ контакт" } else { "НО контакт" };
-                if !parts.iter().any(|p| p == s) {
-                    parts.push(s.to_string());
-                }
-            }
-        }
-        for w in r.out.writes() {
-            if w.addr == key {
-                let s = format!("{} →", r.out.op());
-                if !parts.iter().any(|p| *p == s) {
-                    parts.push(s);
-                }
-            }
-        }
-    }
-    if parts.is_empty() {
-        match &r.out {
-            Out::Func { op, .. } => format!("{} блок", op),
-            Out::Coil { .. } => "катушка".to_string(),
-        }
-    } else {
-        parts.join(", ")
-    }
 }
 
 fn cmd_check(args: &[String]) -> Result<(), String> {
