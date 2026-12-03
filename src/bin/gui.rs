@@ -48,6 +48,7 @@ mod app {
     const WM_PAINT: u32 = 0x000F;
     const WM_COMMAND: u32 = 0x0111;
     const WM_KEYDOWN: u32 = 0x0100;
+    const WM_CONTEXTMENU: u32 = 0x007B;
     const WM_LBUTTONDOWN: u32 = 0x0201;
     const WM_MOUSEWHEEL: u32 = 0x020A;
     const WM_MOUSEMOVE: u32 = 0x0200;
@@ -128,6 +129,7 @@ mod app {
     const ID_DLG_EDIT: i32 = 1;
     const ID_DLG_OK: i32 = 2;
     const ID_DLG_CANCEL: i32 = 3;
+    const ID_DLG_CLEAR: i32 = 4;
     const CMD_TAB_MNEM: usize = 1020;
     const CMD_TAB_SIG: usize = 1021;
     const CMD_TAB_SRCH: usize = 1022;
@@ -200,6 +202,15 @@ mod app {
         ])
     }
 
+    fn network_button(area: Rect) -> Option<Rect> {
+        if area.w() < 200 || area.h() < LADDER_HEADER_H { return None; }
+        let right = zoom_buttons(area)?[0].0.left - 4;
+        Some(Rect::new(right - 28, area.top + 5, right, area.top + 31))
+    }
+    fn signal_button(area: Rect) -> Option<Rect> {
+        if area.w() < 60 || area.h() < 36 { return None; }
+        Some(Rect::new(area.right - 36, area.top + 5, area.right - 8, area.top + 31))
+    }
     fn library_button(client: Rect) -> Option<Rect> {
         if client.w() < SEARCH_X + 40 + LIBRARY_BUTTON_W + 24 {
             return None;
@@ -229,6 +240,14 @@ mod app {
             let narrow = Rect::new(0, 0, 100, 600);
             assert!(library_button(narrow).is_none());
             assert!(SEARCH_X + search_width(narrow) <= narrow.right);
+        }
+        #[test]
+        fn notes_button_does_not_overlap_zoom() {
+            let area=Rect::new(300,48,684,550);
+            let note=network_button(area).unwrap();
+            assert!(note.right<zoom_buttons(area).unwrap()[0].0.left);
+            assert!(note.bottom<=ladder_content(area).top);
+            assert!(network_button(Rect::new(0,0,199,300)).is_none());
         }
     }
 
@@ -391,6 +410,14 @@ mod app {
         fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
         fn SetWindowTextW(hwnd: Hwnd, text: *const u16) -> i32;
         fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max: i32) -> i32;
+        fn GetWindowTextLengthW(hwnd: Hwnd) -> i32;
+        fn TrackPopupMenu(menu: Hmenu, flags: u32, x: i32, y: i32, reserved: i32, hwnd: Hwnd, rect: *const Rect) -> u32;
+        fn OpenClipboard(hwnd: Hwnd) -> i32;
+        fn CloseClipboard() -> i32;
+        fn EmptyClipboard() -> i32;
+        fn SetClipboardData(format: u32, memory: *mut c_void) -> *mut c_void;
+        fn GetDC(hwnd: Hwnd) -> Hdc;
+        fn ReleaseDC(hwnd: Hwnd, hdc: Hdc) -> i32;
         fn LoadCursorW(instance: *mut c_void, name: *const u16) -> *mut c_void;
         fn CreateMenu() -> Hmenu;
         fn CreatePopupMenu() -> Hmenu;
@@ -418,6 +445,10 @@ mod app {
     extern "system" {
         fn GetModuleHandleW(name: *const u16) -> *mut c_void;
         fn GetLastError() -> u32;
+        fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
+        fn GlobalLock(memory: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(memory: *mut c_void) -> i32;
+        fn GlobalFree(memory: *mut c_void) -> *mut c_void;
         fn SetLastError(code: u32);
     }
 
@@ -514,6 +545,7 @@ mod app {
         names: Names,
         notes: Notes,
         notes_path: PathBuf,
+        notes_read_error: bool,
         list_items: Vec<(String, Option<usize>)>,
         lang: Lang,
         tab: Tab,
@@ -808,7 +840,20 @@ mod app {
         app.list_map = list_map;
         app.list_items = items;
         app.notes_path = Notes::path_for(path);
-        app.notes = Notes::load(&app.notes_path);
+        app.notes_read_error = false;
+        app.notes = match Notes::load(&app.notes_path) {
+            Ok(n) => n,
+            Err(e) => {
+                app.notes_read_error = true;
+                message(app.hwnd, &format!("Не удалось прочитать комментарии. Запись отключена до повторной загрузки:\n{e}"), true);
+                Notes::default()
+            }
+        };
+        let bound = app.entries.iter().filter(|e| bound_note(app,e.section,e.index).is_some()).count();
+        let unbound = app.notes.network_count().saturating_sub(bound);
+        if unbound != 0 {
+            message(app.hwnd,&format!("{unbound} комментариев требуют проверки привязки. [?] — неподтверждённый комментарий. Автоматический перенос исключён."),false);
+        }
 
         // Автоподгрузка справочников из папки CIO:
         // IONAME.DAT (входы/выходы) + IOMNAME.DAT (регистры) + <имя>.nam
@@ -833,6 +878,7 @@ mod app {
         unsafe { refresh_list(app) };
         app.sel = 0;
         app.sel_prim = None;
+        app.sel_param = None;
         app.hits.clear();
         app.hit_pos = None;
         app.file = Some(path.to_path_buf());
@@ -1343,6 +1389,15 @@ mod app {
         g.line(cx + 3, cy + 2, cx + 7, cy + 1, 1, c);
     }
 
+    unsafe fn draw_note_icon(g:&Gfx,r:Rect,has:bool,pending:bool,disabled:bool) {
+        g.round_rect(r,if has {COL_HILITE} else {COL_PANEL},COL_LINE,4);
+        let c=if disabled {COL_DIM} else {COL_ACCENT};
+        let x=r.left+6;let y=r.top+6;
+        g.frame(Rect::new(x,y,r.right-6,r.bottom-8),c);
+        g.line(x+3,r.bottom-8,x+3,r.bottom-4,1,c);
+        g.line(x+3,r.bottom-4,x+8,r.bottom-8,1,c);
+        g.text_center((r.left+r.right)/2,y,if has {"•"} else if pending {"?"} else {"+"},c);
+    }
     unsafe fn paint(hwnd: Hwnd, app: &App) {
         let Some(paint) = PaintSession::begin(hwnd) else { return; };
         let hdc = paint.hdc;
@@ -1376,7 +1431,7 @@ mod app {
                         let saved = SaveDC(hdc);
                         if saved != 0 {
                             IntersectClipRect(hdc, ladder_area.left + 6, ladder_area.top,
-                                ladder_area.right - 160, ladder_area.top + LADDER_HEADER_H);
+                                ladder_area.right - 192, ladder_area.top + LADDER_HEADER_H);
                             g.text(ladder_area.left + 14, ladder_area.top + 10, &text, COL_DIM, true);
                             RestoreDC(hdc, saved);
                         }
@@ -1385,6 +1440,9 @@ mod app {
             }
         }
         draw_zoom_buttons(&g, ladder_area, app.zoom);
+        if let (Some(r),Some((sec,idx)))=(network_button(ladder_area),app.current()) {
+            draw_note_icon(&g,r,bound_note(app,sec,idx).is_some(),app.notes.network(sec,idx).is_some(),app.notes_read_error);
+        }
         let inner = ladder_content(ladder_area);
         if inner.w() > 24 && inner.h() > 0 {
             let saved = SaveDC(hdc);
@@ -1400,7 +1458,18 @@ mod app {
             }
         }
 
-        draw_info_new(&g, app, info_area);
+        if let (Some(addr),Some(button))=(selected_address(app),signal_button(info_area)) {
+            let body=Rect::new(info_area.left,info_area.top+36,info_area.right,info_area.bottom);
+            g.fill(info_area,COL_PANEL);
+            let saved=SaveDC(hdc);
+            if saved!=0 {
+                IntersectClipRect(hdc,body.left,body.top,body.right,body.bottom);
+                draw_info_new(&g,app,body);
+                RestoreDC(hdc,saved);
+            }
+            g.text(info_area.left+12,info_area.top+10,"Комментарий к сигналу",COL_DIM,true);
+            draw_note_icon(&g,button,app.notes.signal(&addr).is_some(),false,app.notes_read_error);
+        } else { draw_info_new(&g,app,info_area); }
         draw_bottom(&g, app, mnemonic_area);
 
     }
@@ -1413,6 +1482,7 @@ mod app {
         }
         app.sel = index;
         app.sel_prim = None;
+        app.sel_param = None;
         app.scroll = 0;
         if let Some(pos) = app.list_map.iter().position(|m| *m == Some(index)) {
             SendMessageW(app.list, 0x0186, pos, 0); // LB_SETCURSEL
@@ -1472,11 +1542,19 @@ mod app {
             show_library(hwnd, app.lang);
             return;
         }
+        let info=Rect::new(client.right-app.right_w,TOOLBAR_H,client.right,client.bottom);
+        if signal_button(info).is_some_and(|r| r.contains(x,y)) {
+            if let Some(addr)=selected_address(app) {edit_note(app,NoteTarget::Signal(addr),false);return;}
+        }
         if handle_panel_click(hwnd, app, x, y, client) {
             return;
         }
         let bottom_top = client.bottom - app.bottom_h;
         let ladder_area = Rect::new(app.left_w, TOOLBAR_H, client.right - app.right_w, bottom_top);
+        if network_button(ladder_area).is_some_and(|r|r.contains(x,y)) {
+            if let Some((sec,idx))=app.current() {edit_note(app,NoteTarget::Network(sec,idx),false);}
+            return;
+        }
         if let Some(command) = zoom_hit(ladder_area, x, y) {
             apply_zoom(app, command);
             return;
@@ -1485,95 +1563,61 @@ mod app {
         if !area.contains(x, y) || area.w() <= 24 {
             return;
         }
-        let Some(rung) = app.rung() else { return };
-        let lay = layout_rung(rung);
-        let fit = ((area.w() - 24) as f64 / lay.width.max(1.0)).min(1.5).max(0.3) * app.zoom;
-        let h = lay.rows * ROW_H * fit;
-        let ox = area.left + 12
-            + (((area.w() - 24) as f64 - lay.width * fit) / 2.0).max(0.0) as i32
-            + app.pan_x;
-        let oy = area.top + (((area.h() as f64 - h) / 2.0).max(6.0)) as i32 + app.pan_y;
-
-        let mut best: Option<(i32, usize)> = None;
-        for (i, prim) in lay.prims.iter().enumerate() {
-            let (x0, y0, w, hgt) = match prim {
-                Prim::Contact { x: px, y: py, .. } => (
-                    ox + (px * fit) as i32,
-                    oy + ((py + 0.5) * ROW_H * fit) as i32 - (24.0 * fit) as i32,
-                    (CONTACT_W * fit) as i32,
-                    (38.0 * fit) as i32,
-                ),
-                Prim::Coil { x: px, y: py, .. } => (
-                    ox + (px * fit) as i32,
-                    oy + ((py + 0.5) * ROW_H * fit) as i32 - (24.0 * fit) as i32,
-                    (COIL_W * fit) as i32,
-                    (40.0 * fit) as i32,
-                ),
-                Prim::Box { x: px, y: py, w, .. } => (
-                    ox + (px * fit) as i32,
-                    oy + ((py + 0.5) * ROW_H * fit) as i32 - (17.0 * fit) as i32,
-                    (*w * fit) as i32,
-                    (34.0 * fit) as i32,
-                ),
-                _ => continue,
+        match ladder_hit(hwnd,app,area,x,y) {
+            Some((p,a)) if app.sel_prim==Some(p) && app.sel_param==a => {app.sel_prim=None;app.sel_param=None;}
+            Some((p,a))=>{app.sel_prim=Some(p);app.sel_param=a;}
+            None=>{app.sel_prim=None;app.sel_param=None;}
+        }
+        InvalidateRect(hwnd,null(),1);
+    }
+    unsafe fn ladder_hit(hwnd:Hwnd,app:&App,area:Rect,x:i32,y:i32)->Option<(usize,Option<usize>)> {
+        if !area.contains(x,y)||area.w()<=24{return None;}
+        let lay=layout_rung(app.rung()?);
+        let fit=((area.w()-24) as f64 / lay.width.max(1.0)).min(1.5).max(0.3)*app.zoom;
+        let h=lay.rows*ROW_H*fit;
+        let ox=area.left+12+(((area.w()-24) as f64-lay.width*fit)/2.0).max(0.0) as i32+app.pan_x;
+        let oy=area.top+(((area.h() as f64-h)/2.0).max(6.0)) as i32+app.pan_y;
+        let px=|v:f64|ox+(v*fit).round() as i32;
+        let py=|v:f64|oy+((v+0.5)*ROW_H*fit).round() as i32;
+        let mut best:Option<(i32,usize,Rect)>=None;
+        for (i,prim) in lay.prims.iter().enumerate() {
+            let r=match prim {
+                Prim::Contact{x,y,..}=>Rect::new(px(*x),py(*y)-(24.0*fit) as i32,px(*x)+(CONTACT_W*fit) as i32,py(*y)+(14.0*fit) as i32),
+                Prim::Coil{x,y,..}=>Rect::new(px(*x),py(*y)-(24.0*fit) as i32,px(*x)+(COIL_W*fit) as i32,py(*y)+(16.0*fit) as i32),
+                Prim::Box{x,y,w,..}=>{let top=py(*y)-(22.0*fit) as i32;Rect::new(px(*x),top,px(*x)+(*w*fit) as i32,top+(44.0*fit) as i32)}
+                _=>continue,
             };
-            let r = Rect::new(x0, y0, x0 + w, y0 + hgt);
-            if r.contains(x, y) {
-                let d = (x - (r.left + r.w() / 2)).abs() + (y - (r.top + r.h() / 2)).abs();
-                if best.map(|(bd, _)| d < bd).unwrap_or(true) {
-                    best = Some((d, i));
-                }
+            if r.contains(x,y) {
+                let d=(x-(r.left+r.w()/2)).abs()+(y-(r.top+r.h()/2)).abs();
+                if best.as_ref().is_none_or(|(old,_,_)|d<*old){best=Some((d,i,r));}
             }
         }
-        if let Some((_, i)) = best {
-            app.sel_prim = if app.sel_prim == Some(i) { None } else { Some(i) };
-            app.sel_param = None;
-            if let Some(Prim::Box {
-                x: bx,
-                y: by,
-                w: bw,
-                title,
-                extra,
-                writes,
-                ..
-            }) = lay.prims.get(i).cloned()
-            {
-                let left = ox + (bx * fit) as i32;
-                let top = oy + ((by + 0.5) * ROW_H * fit) as i32 - (22.0 * fit) as i32;
-                let band = if y < top + (14.0 * fit) as i32 {
-                    0
-                } else if y < top + (28.0 * fit) as i32 {
-                    1
-                } else {
-                    2
-                };
-                let line = if band == 0 { &title } else { &extra };
-                if band != 1 {
-                    let char_w = 6.55 * fit;
-                    let mut seg_x = left + (4.0 * fit) as i32;
-                    let mut segment = None;
-                    for (k, seg) in line.split(", ").enumerate() {
-                        let seg_w = (seg.chars().count() as f64 * char_w) as i32;
-                        if x >= seg_x && x < seg_x + seg_w {
-                            segment = Some(k);
-                            break;
+        let (_,i,rect)=best?;
+        let mut param=None;
+        if let Prim::Box{title,extra,writes,args,..}=&lay.prims[i] {
+            let band=if y<rect.top+(15.0*fit) as i32{Some(false)}else if y>=rect.top+(27.0*fit) as i32{Some(true)}else{None};
+            if let Some(write)=band {
+                let line=if write{extra}else{title};
+                let hdc=GetDC(hwnd);
+                if !hdc.is_null(){
+                    {
+                        let g=Gfx::new(hdc,1.0);
+                        let mut left=(rect.left+rect.right)/2-g.text_w(line)/2;
+                        for (k,seg) in line.split(", ").enumerate(){
+                            let width=g.text_w(seg);
+                            if x>=left&&x<left+width{
+                                param=writes.iter().enumerate().filter(|(_,w)|**w==write).nth(k).map(|(j,_)|j)
+                                    .filter(|j|args.get(*j).is_some_and(|v|v==seg));
+                                break;
+                            }
+                            left+=width+g.text_w(", ");
                         }
-                        seg_x += seg_w + (2.0 * char_w) as i32;
                     }
-                    if let Some(k) = segment {
-                        let want_write = band == 2;
-                        app.sel_param = writes
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, w)| **w == want_write)
-                            .nth(k)
-                            .map(|(idx, _)| idx);
-                    }
+                    ReleaseDC(hwnd,hdc);
                 }
-                let _ = bw;
             }
-            InvalidateRect(hwnd, null(), 1);
         }
+        Some((i,param))
     }
 
     // --------------------------------------------------------- window proc
@@ -1761,6 +1805,10 @@ mod app {
                 }
                 0
             }
+            WM_CONTEXTMENU => {
+                context_menu(hwnd,app,wparam as Hwnd,Point{x:(lparam & 0xffff) as i16 as i32,y:((lparam>>16)&0xffff) as i16 as i32});
+                0
+            }
             WM_LBUTTONDOWN => {
                 {
                     let x = (lparam & 0xffff) as i16 as i32;
@@ -1834,25 +1882,10 @@ mod app {
                     CMD_ZOOM_IN | CMD_ZOOM_OUT | CMD_ZOOM_RESET => apply_zoom(app, id),
                     CMD_LIBRARY => show_library(hwnd, app.lang),
                     CMD_NOTE_NET => {
-                        if let Some((sec, idx)) = app.current() {
-                            let current = app.notes.network(sec, idx).unwrap_or("").to_string();
-                            if let Some(text) = prompt_text(hwnd, "Комментарий к строке", &current) {
-                                app.notes.set_network(sec, idx, &text);
-                                let _ = app.notes.save(&app.notes_path);
-                                unsafe { refresh_list(app) };
-                                InvalidateRect(hwnd, null(), 1);
-                            }
-                        }
+                        if let Some((sec,idx))=app.current(){edit_note(app,NoteTarget::Network(sec,idx),false);}
                     }
                     CMD_NOTE_SIG => {
-                        if let Some(addr) = selected_address(app) {
-                            let current = app.notes.signal(&addr).unwrap_or("").to_string();
-                            if let Some(text) = prompt_text(hwnd, "Комментарий к сигналу", &current) {
-                                app.notes.set_signal(&addr, &text);
-                                let _ = app.notes.save(&app.notes_path);
-                                InvalidateRect(hwnd, null(), 1);
-                            }
-                        }
+                        if let Some(a)=selected_address(app){edit_note(app,NoteTarget::Signal(a),false);}
                     }
                     CMD_BACK => {
                         if app.hist_pos > 0 {
@@ -2103,10 +2136,9 @@ mod app {
             let mut line = text.clone();
             if let Some(entry) = entry {
                 let e = &app.entries[*entry];
-                if let Some(note) = app.notes.network(e.section, e.index) {
-                    line.push_str("  — ");
-                    line.push_str(note);
-                }
+                if let Some(note)=bound_note(app,e.section,e.index){
+                    line.push_str("  [*] ");line.push_str(note.lines().next().unwrap_or(""));
+                }else if app.notes.network(e.section,e.index).is_some(){line.push_str("  [?]");}
             }
             let w = wide(&line);
             SendMessageW(handle, 0x0180, 0, w.as_ptr() as isize); // LB_ADDSTRING
@@ -2167,38 +2199,122 @@ mod app {
         }
     }
 
-    fn selected_label(app: &App) -> Option<String> {
-        let rung = app.rung()?;
-        let prim = app.sel_prim.and_then(|i| layout_rung(rung).prims.get(i).cloned())?;
-        match prim {
-            Prim::Contact { label, .. } | Prim::Coil { label, .. } => {
-                Some(label.trim_start_matches('#').to_string())
+    fn selected_address(app:&App)->Option<String>{
+        let prim=layout_rung(app.rung()?).prims.get(app.sel_prim?)?.clone();
+        let raw=match prim{
+            Prim::Contact{label,..}|Prim::Coil{label,..}=>label,
+            Prim::Box{args,..}=>args.get(app.sel_param?)?.clone(),
+            _=>return None,
+        };
+        if cioprg_ladder::signals::classify(&raw)==cioprg_ladder::signals::Kind::Constant{return None;}
+        Some(raw)
+    }
+    enum NoteTarget{Network(usize,usize),Signal(String)}
+    fn network_binding(app:&App,sec:usize,idx:usize)->Option<String>{
+        let section=app.program.as_ref()?.sections.get(sec)?;
+        let rung=section.rungs.iter().find(|r|r.index==idx)?;
+        Some(format!("{}\n{}\n{}",section.title,rung.line,rung.text()))
+    }
+    fn bound_note(app:&App,sec:usize,idx:usize)->Option<&str>{
+        let binding=network_binding(app,sec,idx)?;
+        app.notes.network_for(sec,idx,&binding)
+    }
+    fn stored_note<'a>(app:&'a App,target:&NoteTarget)->Option<&'a str>{
+        match target{NoteTarget::Network(s,i)=>app.notes.network(*s,*i),NoteTarget::Signal(a)=>app.notes.signal(a)}
+    }
+    fn confirm(hwnd:Hwnd,text:&str)->bool{
+        unsafe{MessageBoxW(hwnd,wide(text).as_ptr(),wide("cioprg-ladder").as_ptr(),0x34|0x100)==6}
+    }
+    unsafe fn edit_note(app:&mut App,target:NoteTarget,delete:bool){
+        if app.notes_read_error{message(app.hwnd,"Запись комментариев отключена: исправьте файл и перечитайте CIOPRG.LST.",true);return;}
+        let old=stored_note(app,&target).unwrap_or("").to_string();
+        let (title,binding)=match &target{
+            NoteTarget::Network(s,i)=>{
+                let Some(binding)=network_binding(app,*s,*i) else{return};
+                if !old.is_empty()&&bound_note(app,*s,*i).is_none()&&!confirm(app.hwnd,"Старая привязка не подтверждена. Продолжить работу с этим комментарием для текущей сети?"){return;}
+                let title=app.program.as_ref().and_then(|p|p.sections.get(*s)).map(|s|s.title.as_str()).unwrap_or("");
+                (format!("Комментарий — {title}, строка {i}"),Some(binding))
             }
-            Prim::Box {
-                title,
-                extra,
-                args,
-                ..
-            } => {
-                let text = match app.sel_param {
-                    Some(p) if p < args.len() => args[p].clone(),
-                    _ => format!("{} {}", title, extra),
-                };
-                text.split(|c: char| c == ',' || c == ' ' || c == '→')
-                    .map(|s| s.trim().trim_start_matches('#'))
-                    .find(|s| {
-                        !s.is_empty()
-                            && (s.chars().all(|c| c.is_ascii_digit())
-                                || (s.starts_with('M') && s[1..].chars().all(|c| c.is_ascii_digit())))
-                    })
-                    .map(|s| s.to_string())
-            }
-            _ => None,
+            NoteTarget::Signal(a)=>(format!("Комментарий — сигнал {a}"),None),
+        };
+        let text=if delete{String::new()}else{let Some(t)=prompt_text(app.hwnd,&title,&old) else{return};t};
+        if text.trim().is_empty()&&(old.is_empty()||!confirm(app.hwnd,&format!("{title}\nУдалить комментарий?"))){return;}
+        let mut next=app.notes.clone();
+        match target{
+            NoteTarget::Network(s,i)=>next.set_bound_network(s,i,binding.as_deref().unwrap_or(""),&text),
+            NoteTarget::Signal(a)=>next.set_signal(&a,&text),
+        }
+        match next.save(&app.notes_path){
+            Ok(())=>{app.notes=next;refresh_list(app);InvalidateRect(app.hwnd,null(),1);}
+            Err(e)=>message(app.hwnd,&format!("Комментарий не сохранён. Предыдущие данные оставлены без изменений.\n{e}"),true),
         }
     }
-
-    fn selected_address(app: &App) -> Option<String> {
-        selected_label(app)
+    unsafe fn copy_address(hwnd:Hwnd,addr:&str){
+        let data=wide(addr);
+        let mem=GlobalAlloc(2,data.len()*std::mem::size_of::<u16>());
+        if mem.is_null(){message(hwnd,"Не удалось выделить буфер обмена.",true);return;}
+        let ptr=GlobalLock(mem) as *mut u16;
+        if ptr.is_null(){GlobalFree(mem);message(hwnd,"Не удалось открыть буфер обмена.",true);return;}
+        std::ptr::copy_nonoverlapping(data.as_ptr(),ptr,data.len());
+        GlobalUnlock(mem);
+        let mut transferred=false;
+        if OpenClipboard(hwnd)!=0{
+            if EmptyClipboard()!=0{transferred=!SetClipboardData(13,mem).is_null();}
+            CloseClipboard();
+        }
+        if !transferred{GlobalFree(mem);message(hwnd,"Не удалось скопировать адрес.",true);}
+    }
+    unsafe fn context_menu(hwnd:Hwnd,app:&mut App,source:Hwnd,pos:Point){
+        if pos.x == -1 && pos.y == -1{return;}
+        let mut client=Rect::default();GetClientRect(hwnd,&mut client);
+        let mut p=Point{x:pos.x,y:pos.y};ScreenToClient(hwnd,&mut p);
+        let bottom=client.bottom-app.bottom_h;
+        let ladder=Rect::new(app.left_w,TOOLBAR_H,client.right-app.right_w,bottom);
+        let mut target=None;
+        if source==app.list{
+            let mut q=Point{x:pos.x,y:pos.y};ScreenToClient(app.list,&mut q);
+            let packed=((q.y as u16 as usize)<<16)|q.x as u16 as usize;
+            let result=SendMessageW(app.list,0x01A9,0,packed as isize) as usize;
+            if result>>16==0{
+                let row=result&0xffff;let mut rect=Rect::default();
+                if SendMessageW(app.list,0x0198,row,(&mut rect as *mut Rect) as isize)!=-1&&rect.contains(q.x,q.y){
+                    if let Some(Some(entry))=app.list_map.get(row).copied(){
+                        select_entry(app,entry);
+                        if let Some((s,i))=app.current(){target=Some(NoteTarget::Network(s,i));}
+                    }
+                }
+            }
+        }else if source==hwnd&&ladder.contains(p.x,p.y){
+            let hit=ladder_hit(hwnd,app,ladder_content(ladder),p.x,p.y);
+            app.sel_prim=hit.map(|h|h.0);app.sel_param=hit.and_then(|h|h.1);
+            if let Some(a)=selected_address(app){target=Some(NoteTarget::Signal(a));}
+            else if let Some((s,i))=app.current(){target=Some(NoteTarget::Network(s,i));}
+            InvalidateRect(hwnd,null(),1);
+        }else if source==hwnd&&app.tab==Tab::Signals&&p.x>=8&&p.x<client.right-app.right_w&&p.y>=bottom+52&&p.y+16<=client.bottom{
+            let row=((p.y-bottom-52)/18) as usize+app.sig_scroll.max(0) as usize;
+            if let Some(r)=signal_rows(app).get(row){target=Some(NoteTarget::Signal(r.addr.clone()));}
+        }
+        let Some(target)=target else{return};
+        let has=stored_note(app,&target).is_some();
+        let menu=CreatePopupMenu();if menu.is_null(){return;}
+        let disabled=if app.notes_read_error{1}else{0};
+        AppendMenuW(menu,MF_STRING|disabled|if has{1}else{0},1,wide("Добавить комментарий").as_ptr());
+        AppendMenuW(menu,MF_STRING|disabled|if has{0}else{1},2,wide("Редактировать комментарий").as_ptr());
+        AppendMenuW(menu,MF_STRING|disabled|if has{0}else{1},3,wide("Удалить комментарий").as_ptr());
+        if matches!(&target,NoteTarget::Signal(_)){
+            AppendMenuW(menu,MF_SEPARATOR,0,null());
+            AppendMenuW(menu,MF_STRING,4,wide("Найти использования").as_ptr());
+            AppendMenuW(menu,MF_STRING,5,wide("Копировать адрес").as_ptr());
+        }
+        let cmd=TrackPopupMenu(menu,0x0100|0x0080|0x0002,pos.x,pos.y,0,hwnd,null());
+        DestroyMenu(menu);
+        match cmd{
+            1|2=>edit_note(app,target,false),
+            3=>edit_note(app,target,true),
+            4=>if let NoteTarget::Signal(a)=target{SetWindowTextW(app.edit,wide(&a).as_ptr());app.tab=Tab::Search;app.hits_scroll=0;run_search(app);InvalidateRect(hwnd,null(),1);},
+            5=>if let NoteTarget::Signal(a)=target{copy_address(hwnd,&a);},
+            _=>{}
+        }
     }
 
     fn pick_names(hwnd: Hwnd) -> Option<PathBuf> {
@@ -2649,9 +2765,11 @@ mod app {
                                     &wrap(&format!("{} = {} ({})", name, value, role), 44),
                                     COL_ACCENT,
                                 );
-                                if value.starts_with('#') || value.starts_with('M') {
-                                    y += 4;
-                                    draw_xref(g, app, value, x, y, w);
+                                if let Some(note)=app.notes.signal(value){
+                                    y=draw_paragraph(g,x,y+4,w,&wrap(&format!("Комментарий: {}",note),44),COL_ACCENT);
+                                }
+                                if cioprg_ladder::signals::classify(value)!=cioprg_ladder::signals::Kind::Constant {
+                                    y += 4; draw_xref(g,app,value,x,y,w);
                                 }
                             }
                         }
@@ -2671,9 +2789,11 @@ mod app {
                     rung.out.op()
                 );
                 y = draw_paragraph(g, x, y, w, &wrap(&text, 44), COL_TEXT);
-                if let Some(note) = app.notes.network(sec, idx) {
+                if let Some(note) = bound_note(app, sec, idx) {
                     y += 4;
                     y = draw_paragraph(g, x, y, w, &wrap(&format!("Комментарий: {}", note), 44), COL_ACCENT);
+                } else if app.notes.network(sec,idx).is_some(){
+                    y=draw_paragraph(g,x,y,w,&wrap("Комментарий требует подтверждения привязки [?]",44),COL_DIM);
                 }
                 y += 6;
                 if let Some(addr) = match &rung.out {
@@ -2755,11 +2875,8 @@ mod app {
                     0,
                     wide("EDIT").as_ptr(),
                     wide("").as_ptr(),
-                    WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_LEFT | ES_AUTOHSCROLL,
-                    12,
-                    12,
-                    404,
-                    26,
+                    WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | WS_VSCROLL | ES_LEFT | 0x0004 | 0x0040 | 0x1000,
+                    12,12,514,180,
                     hwnd,
                     ID_DLG_EDIT as usize as *mut c_void,
                     instance,
@@ -2768,12 +2885,9 @@ mod app {
                 let _ok = CreateWindowExW(
                     0,
                     wide("BUTTON").as_ptr(),
-                    wide("OK").as_ptr(),
+                    wide("Сохранить").as_ptr(),
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    252,
-                    50,
-                    76,
-                    26,
+                    322,204,100,28,
                     hwnd,
                     ID_DLG_OK as usize as *mut c_void,
                     instance,
@@ -2784,18 +2898,17 @@ mod app {
                     wide("BUTTON").as_ptr(),
                     wide("Отмена").as_ptr(),
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    336,
-                    50,
-                    80,
-                    26,
+                    430,204,96,28,
                     hwnd,
                     ID_DLG_CANCEL as usize as *mut c_void,
                     instance,
                     null_mut(),
                 );
-                if edit.is_null() || _ok.is_null() || _cancel.is_null() { return -1; }
+                let clear=CreateWindowExW(0,wide("BUTTON").as_ptr(),wide("Очистить").as_ptr(),
+                    WS_CHILD|WS_VISIBLE|WS_TABSTOP,12,204,96,28,hwnd,ID_DLG_CLEAR as usize as *mut c_void,instance,null_mut());
+                if edit.is_null() || _ok.is_null() || _cancel.is_null() || clear.is_null() { return -1; }
                 state.edit = edit;
-                let mut buffer: Vec<u16> = state.text.encode_utf16().chain(std::iter::once(0)).collect();
+                let mut buffer=wide(&state.text.replace("\r\n","\n").replace('\n',"\r\n"));
                 SetWindowTextW(edit, buffer.as_mut_ptr());
                 let font = GetStockObject(17); // системный, не принадлежит окну
                 SendMessageW(edit, 0x0030, font as usize, 1);
@@ -2805,11 +2918,13 @@ mod app {
             WM_COMMAND => {
                 let id = wparam & 0xffff;
                 if id == ID_DLG_OK as usize {
-                    let mut buffer = [0u16; 1024];
-                    let len = GetWindowTextW(state.edit, buffer.as_mut_ptr(), buffer.len() as i32);
-                    state.text = String::from_utf16_lossy(&buffer[..len.max(0) as usize]);
+                    let mut buffer=vec![0u16;GetWindowTextLengthW(state.edit).max(0) as usize+1];
+                    let len=GetWindowTextW(state.edit,buffer.as_mut_ptr(),buffer.len() as i32);
+                    state.text=String::from_utf16_lossy(&buffer[..len.max(0) as usize]);
                     state.done = true;
                     DestroyWindow(hwnd);
+                } else if id == ID_DLG_CLEAR as usize {
+                    SetWindowTextW(state.edit,wide("").as_ptr());SetFocus(state.edit);
                 } else if id == ID_DLG_CANCEL as usize {
                     state.done = false;
                     DestroyWindow(hwnd);
@@ -2860,8 +2975,8 @@ mod app {
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            450,
-            130,
+            552,
+            282,
             owner,
             null_mut(),
             instance,
@@ -3271,6 +3386,7 @@ mod app {
                 names: Names::default(),
                 notes: Notes::default(),
                 notes_path: PathBuf::new(),
+                notes_read_error: false,
                 list_items: Vec::new(),
                 lang: Lang::Ru,
                 tab: Tab::Mnemonics,
