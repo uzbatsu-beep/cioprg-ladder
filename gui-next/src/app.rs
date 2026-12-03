@@ -16,6 +16,7 @@ pub struct App {
     show_bottom:bool,
     show_inspector:bool,
     show_library:bool,
+    ladder:crate::ladder::View,
 }
 impl App{
     pub fn new(cc:&eframe::CreationContext<'_>, initial:Option<PathBuf>)->Self{
@@ -23,7 +24,7 @@ impl App{
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx,settings);
         let mut app=Self{document:None,selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
-            tab:Tab::Mnemonics,settings,error,show_bottom:true,show_inspector:true,show_library:false};
+            tab:Tab::Mnemonics,settings,error,show_bottom:true,show_inspector:true,show_library:false,ladder:crate::ladder::View::default()};
         if let Some(path)=initial {app.open(path);}
         app
     }
@@ -32,6 +33,7 @@ impl App{
             Ok(doc)=>{
                 self.selected=doc.first();
                 self.document=Some(doc);
+                self.ladder.reset_document();
                 self.source=None;
                 self.filter.clear();
                 self.query.clear();
@@ -48,7 +50,7 @@ impl App{
         if let Some(path)=self.document.as_ref().map(|d|d.path.clone()){self.open(path);}
     }
     fn close_document(&mut self){
-        self.document=None;self.selected=None;self.source=None;
+        self.document=None;self.selected=None;self.source=None;self.ladder.reset_document();
         self.filter.clear();self.query.clear();self.hits.clear();
     }
     fn find(&mut self){
@@ -74,7 +76,7 @@ impl App{
             });
             ui.menu_button("Справка",|ui|{
                 if ui.button("Библиотека инструкций").clicked(){self.show_library=true;ui.close();}
-                ui.small("GUI-NEXT.A · 0.16.0-alpha.1");
+                ui.small("GUI-NEXT.B · 0.16.0-alpha.2");
             });
             ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                 if ui.button("▤").on_hover_text("Библиотека инструкций (F1)").clicked(){self.show_library=true;}
@@ -100,7 +102,7 @@ impl eframe::App for App{
         egui::Panel::top("top").show(ui,|ui| self.top(ui));
         egui::Panel::bottom("status").show(ui,|ui|{
             ui.horizontal(|ui|{
-                ui.small("Offline · GUI-NEXT.A · UTF-8");
+                ui.small("Offline · GUI-NEXT.B · UTF-8");
                 if let Some(error)=&self.error{
                     ui.colored_label(egui::Color32::from_rgb(210,78,70),error);
                     if ui.small_button("×").clicked(){self.error=None;}
@@ -113,12 +115,12 @@ impl eframe::App for App{
             if let Some(doc)=&self.document{
                 let old=self.selected;
                 panels::navigator(ui,doc,&self.filter,&mut self.selected);
-                if self.selected!=old{self.source=None;}
+                if self.selected!=old{self.source=None;self.ladder.navigate();}
             }else{ui.weak("Файл не открыт");}
         });
         if self.show_inspector{
             egui::Panel::right("inspector").default_size(265.0).size_range(180.0..=420.0).resizable(true).show(ui,|ui|{
-                if let Some(doc)=&self.document{panels::inspector(ui,doc,self.selected);}
+                if let Some(doc)=&self.document{panels::inspector(ui,doc,self.selected,self.ladder.picked.as_ref());}
             });
         }
         if self.show_bottom{
@@ -141,14 +143,16 @@ impl eframe::App for App{
                 }
                 if let Some(doc)=&self.document{
                     if let Some((key,line))=panels::dock(ui,doc,self.tab,self.selected,&self.hits,self.source){
-                        self.selected=Some(key);self.source=Some(line);
+                        self.selected=Some(key);self.source=Some(line);self.ladder.navigate();
                     }
                 }
             });
         }
         if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::F)){self.tab=Tab::Search;self.show_bottom=true;}
         egui::CentralPanel::default().show(ui,|ui|{
-            if let Some(doc)=&self.document{panels::workspace(ui,doc,self.selected,self.settings);}
+            if let Some(doc)=&self.document{
+                if self.ladder.show(ui,doc,&mut self.selected,self.settings){self.source=None;}
+            }
             else{
                 ui.heading("Открыть CIOPRG.LST");
                 if ui.button("Открыть файл…").clicked(){self.pick();}

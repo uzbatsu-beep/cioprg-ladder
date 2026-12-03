@@ -11,6 +11,7 @@ pub struct Document {
     pub program: Program,
     pub index: Index,
     pub rows: Vec<Vec<(Network, String)>>,
+    pub geometry: crate::ladder::Cache,
 }
 impl Document {
     pub fn open(path: &Path) -> std::io::Result<Self> {
@@ -25,7 +26,8 @@ impl Document {
                 (Network {section, offset}, format!("{:>3}  {:<8} {}", rung.index, rung.out.op(), suffix))
             }).collect()
         }).collect();
-        Ok(Self {path: path.to_owned(), program, index, rows})
+        let geometry = crate::ladder::Cache::new(&program);
+        Ok(Self {path: path.to_owned(), program, index, rows, geometry})
     }
     pub fn first(&self) -> Option<Network> {
         self.rows.iter().find_map(|r| r.first().map(|v| v.0))
