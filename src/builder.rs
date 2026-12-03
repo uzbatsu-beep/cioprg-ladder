@@ -89,6 +89,14 @@ impl Machine {
     }
 }
 
+// Групповая передача разрешена только как полная пара.
+fn valid_group_operand(instr: &Instr) -> bool {
+    instr.args.len() == 1
+        && crate::signals::classify(&instr.args[0]) == crate::signals::Kind::Bit
+        && instr.args[0].ends_with('0')
+        && crate::signals::offset_addr(&instr.args[0], 7).is_some()
+}
+
 fn bit_of(instr: &Instr) -> BitRef {
     match instr.args.first() {
         Some(a) => BitRef::new(a),
@@ -130,6 +138,26 @@ pub fn build(
             || (contact && !matches!(op, "STR" | "STR-NOT") && m.acc.is_none())
             || (join && (m.stack.is_empty() || m.acc.is_none()));
         let unsupported = expected.is_none();
+        // Проверяем оба члена пары до построения GRP: нельзя принять GOUT
+        // с лишним/пустым операндом или считать одиночную команду обычным блоком.
+        let invalid_group = match op {
+            "GSTR" => !valid_group_operand(instr) || !instrs.get(i + 1)
+                .is_some_and(|next| next.op == "GOUT" && valid_group_operand(next)),
+            "GOUT" => true,
+            _ => false,
+        };
+        if invalid_group {
+            let end = if op == "GSTR" && instrs.get(i + 1).is_some_and(|next| next.op == "GOUT") {
+                let next = &instrs[i + 1];
+                warnings.push(format!("[ERROR PAR-GRP] строка {}: {} — некорректная пара с GSTR (строка {})", next.line, next.raw, instr.line));
+                2
+            } else { 1 };
+            warnings.push(format!("[ERROR PAR-GRP] строка {}: {} — требуется корректная пара GSTR/GOUT с началом байта", instr.line, instr.raw));
+            m = Machine::new();
+            recovering = true;
+            i += end;
+            continue;
+        }
         if malformed || unsupported {
             warnings.push(format!("[ERROR {}] строка {}: {} — {}", if unsupported { "PAR-UNSUPPORTED" } else { "PAR-INVALID" }, instr.line, instr.raw, if unsupported { "неподдерживаемая инструкция" } else { "некорректные операнды или состояние стека" }));
             m = Machine::new();
@@ -144,12 +172,7 @@ pub fn build(
 
         // GSTR + GOUT — это ОДИН блок GRP (руководство YRC1000, 12.2.14):
         // группа из 8 бит пересылается с #XXXXX0 на #XXXXX0.
-        if op == "GSTR"
-            && i + 1 < instrs.len()
-            && instrs[i + 1].op == "GOUT"
-            && !instrs[i].args.is_empty()
-            && !instrs[i + 1].args.is_empty()
-        {
+        if op == "GSTR" {
             let gout = &instrs[i + 1];
             m.buf.push(gout.clone());
             let out = Out::Func {
