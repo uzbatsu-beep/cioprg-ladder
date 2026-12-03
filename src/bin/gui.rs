@@ -652,6 +652,55 @@ mod app {
     #[cfg(test)]
     mod state_tests {
         use super::*;
+        // Реальное скрытое окно Win32, без UI-автоматизации и таймеров.
+        // Проверяем WM_NCCREATE / повторный SendMessage / WM_NCDESTROY.
+        unsafe fn test_message(hwnd: Hwnd, msg: u32, w: usize, l: isize, count: &mut u32) -> isize {
+            match msg {
+                WM_CREATE => {
+                    SendMessageW(hwnd, WM_COMMAND, 1, 0);
+                    0
+                }
+                WM_COMMAND => {
+                    *count += 1;
+                    if w == 1 {
+                        SendMessageW(hwnd, WM_COMMAND, 2, 0);
+                    }
+                    0
+                }
+                _ => DefWindowProcW(hwnd, msg, w, l),
+            }
+        }
+        unsafe extern "system" fn test_proc(hwnd: Hwnd, msg: u32, w: usize, l: isize) -> isize {
+            dispatch(hwnd, msg, w, l, test_message)
+        }
+        #[test]
+        fn native_window_lifetime_and_reentrant_send_message() {
+            unsafe {
+                let instance = GetModuleHandleW(null());
+                let class = wide("CioprgDispatchLifetimeTest");
+                let wc = WndClassW {
+                    style: 0, lpfn_wnd_proc: Some(test_proc),
+                    cb_cls_extra: 0, cb_wnd_extra: 0, h_instance: instance,
+                    h_icon: null_mut(), h_cursor: null_mut(), hbr_background: null_mut(),
+                    lpsz_menu_name: null(), lpsz_class_name: class.as_ptr(),
+                };
+                assert_ne!(RegisterClassW(&wc), 0);
+                let slot = WindowState::new(0u32, false);
+                let hwnd = CreateWindowExW(0, class.as_ptr(), wide("test").as_ptr(),
+                    WS_OVERLAPPEDWINDOW, 0, 0, 200, 200, null_mut(), null_mut(),
+                    instance, Rc::as_ptr(&slot) as *mut c_void);
+                assert!(!hwnd.is_null(), "CreateWindowExW: {}", GetLastError());
+                assert_eq!(Rc::strong_count(&slot), 2);
+                assert_eq!(*slot.data.borrow(), 0);
+                SendMessageW(hwnd, WM_COMMAND, 1, 0);
+                let count = *slot.data.borrow();
+                SendMessageW(hwnd, WM_CLOSE, 0, 0);
+                assert_eq!(IsWindow(hwnd), 0);
+                assert_eq!(Rc::strong_count(&slot), 1);
+                assert_eq!(count, 1, "вложенная команда не должна повторно менять состояние");
+            }
+        }
+
         #[test]
         fn nested_mutation_is_rejected_and_owner_survives() {
             let slot = WindowState::new(42, false);
