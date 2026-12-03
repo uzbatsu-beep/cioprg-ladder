@@ -78,14 +78,22 @@ impl App{
         if self.hits.is_empty(){return;}
         let len=self.hits.len();
         let pos=match self.hit_pos{Some(i) if forward=>(i+1)%len,Some(i)=>(i+len-1)%len,None if forward=>0,None=>len-1};
-        self.hit_pos=Some(pos);
-        if let Some((key,line))=self.document.as_ref().and_then(|d|d.hit_network(&self.hits[pos]).map(|k|(k,self.hits[pos].line))){
-            self.signal=None;self.jump(key,Some(line));self.record();
-        }
+        self.select_hit(pos);
+    }
+    fn select_hit(&mut self,pos:usize){
+        let Some(hit)=self.hits.get(pos) else{return;};
+        let Some(doc)=&self.document else{return;};
+        let Some(key)=doc.hit_network(hit) else{return;};
+        let line=hit.line;
+        let addr=if matches!(hit.kind,cioprg_ladder::search::HitKind::Read|cioprg_ladder::search::HitKind::Write|cioprg_ladder::search::HitKind::ReadWrite){
+            hit.what.split_once(" · ").and_then(|(addr,_)|doc.index.get(addr)).map(|s|engineering::display_address(&s.addr,s.kind))
+        }else{None};
+        self.hit_pos=Some(pos);self.signal=addr;self.jump(key,Some(line));self.record();
     }
     fn action(&mut self,action:Action){
         match action{
             Action::Jump(key,line)=>{self.jump(key,Some(line));self.record();}
+            Action::SearchHit(i)=>self.select_hit(i),
             Action::SelectSignal(addr)=>{self.signal=Some(addr);self.show_inspector=true;}
             Action::Search(query)=>{self.query=query;self.find();}
             Action::Edit(target)=>if self.editor.is_none(){if let Some(doc)=&self.document{self.editor=Some(Editor::new(doc,target));}},
@@ -103,7 +111,7 @@ impl App{
         let text=match ext{
             "csv"=>engineering::csv(doc),
             "html"=>cioprg_ladder::html::render(&doc.program,&doc.file_name()),
-            "svg"=>{let Some(r)=self.selected.and_then(|k|doc.rung(k)) else{return;};cioprg_ladder::svg::rung_svg(r)},
+            "svg"=>{let Some(r)=self.selected.and_then(|k|doc.rung(k)) else{return;};engineering::standalone_svg(r)},
             _=>return,
         };
         if let Some(path)=rfd::FileDialog::new().add_filter(ext,&[ext]).set_file_name(format!("ladder.{ext}")).save_file(){
@@ -161,6 +169,10 @@ impl App{
 impl eframe::App for App{
     fn ui(&mut self, ui:&mut egui::Ui, _frame:&mut eframe::Frame){
         let ctx=ui.ctx().clone();
+        if self.editor.is_some()&&ctx.input(|i|i.viewport().close_requested()){
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.error=Some("Сначала сохраните или отмените комментарий".into());
+        }
         if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::O)){self.pick();}
         if ctx.input(|i|i.key_pressed(Key::F5)){self.reload();}
         if ctx.input(|i|i.key_pressed(Key::F1)){self.show_library=true;}
@@ -223,7 +235,6 @@ impl eframe::App for App{
                 }
                 if let Some(doc)=&self.document{
                     if let Some((key,line))=panels::dock(ui,doc,self.tab,self.selected,&self.hits,self.source,self.hit_pos,&self.signal_filter,self.signal_sort,&mut action){
-                        if self.tab==Tab::Search{self.hit_pos=self.hits.iter().position(|h|h.line==line&&doc.hit_network(h)==Some(key));}
                         action=Some(Action::Jump(key,line));
                     }
                 }

@@ -139,7 +139,7 @@ pub fn dock(ui:&mut egui::Ui,doc:&Document,tab:Tab,selected:Option<Network>,hits
                     let h=&hits[i];
                     let label=format!("{} / {} · LST {} · {} · {}",doc.program.sections[h.section].title,h.rung_index,h.line,h.kind.ru(),h.what);
                     if ui.selectable_label(hit_pos==Some(i),label).clicked(){
-                        if let Some(key)=doc.hit_network(h){jump=Some((key,h.line));}
+                        *action=Some(Action::SearchHit(i));
                     }
                 }
             });

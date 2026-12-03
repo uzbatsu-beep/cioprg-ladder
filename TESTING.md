@@ -170,3 +170,5 @@ PR #10 second CI correction: runs 47056276775 / 47056269240 compiled and reached
 - C-06: регрессия A+B, реальные файлы и функциональный паритет в D. Legacy encoding/orphan migration и concurrency остаются ограничениями.
 
 5 новых автоматических тестов: история, CSV экранирование, create_new, notes/name/search/conflict, provenance повторных контактов/каскада. Windows UI QA обязательна.
+
+C control review: standalone SVG now has xmlns, internal styles, white background; search rows select exact hit index even when the LST line is shared; OS close while editor is open is cancelled. Added SVG regression. Core NAM parser now bounds 8-line blocks and uses checked arithmetic; malformed extra rows are ignored, no address spill/panic. Added root regression. Full diagnostic validation of name-file contents remains a future task.

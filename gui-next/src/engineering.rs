@@ -1,13 +1,13 @@
 //! Engineering actions and file operations. No controller write path.
 use crate::document::{Document,Network};
-use cioprg_ladder::{names::Names,notes::Notes,search::{self,Hit,HitKind},signals::{self,Kind}};
+use cioprg_ladder::{names::Names,notes::Notes,search::{self,Hit,HitKind},signals::Kind};
 use eframe::egui;
 use std::{io::{self,Write},path::{Path,PathBuf}};
 
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum Target { Network(Network), Signal(String) }
 #[derive(Clone,Debug)]
-pub enum Action { Jump(Network,usize), SelectSignal(String), Search(String), Edit(Target) }
+pub enum Action { Jump(Network,usize), SearchHit(usize), SelectSignal(String), Search(String), Edit(Target) }
 
 pub fn menu(ui:&mut egui::Ui, target:Target, action:&mut Option<Action>) {
     if ui.button("Комментарий…").clicked(){*action=Some(Action::Edit(target.clone()));ui.close();}
@@ -143,6 +143,13 @@ pub fn csv(doc:&Document)->String{
     }
     text
 }
+pub fn standalone_svg(rung:&cioprg_ladder::Rung)->String{
+    // The core emits inline SVG with class names. Add XML namespace and the
+    // required presentation rules, without relying on an HTML document.
+    let inline=cioprg_ladder::svg::rung_svg(rung).replacen("<svg ","<svg xmlns=\"http://www.w3.org/2000/svg\" ",1);
+    let (head,body)=inline.split_once('>').expect("core SVG root");
+    format!("{head}><style>.ld{{font-family:Consolas,monospace}} .wire{{stroke:#1f2937;stroke-width:1.6}} .rail{{stroke:#0f172a;stroke-width:3}} .bar{{stroke:#1f2937;stroke-width:2.2}} .nc{{stroke:#1f2937;stroke-width:2.2;fill:none}} .paren{{fill:none;stroke:#1d4ed8;stroke-width:2}} .bx{{fill:#f8fafc;stroke:#1d4ed8;stroke-width:1.4}} text{{fill:#111827;font-size:11px}} .bt{{font-weight:700;font-size:10.5px;fill:#1e3a8a}} .bd{{font-size:10px;fill:#334155}} .mk{{font-size:9px;fill:#1d4ed8;font-weight:700}} .hit{{fill:transparent;stroke:none}}</style><rect width=\"100%\" height=\"100%\" fill=\"white\"/>{body}")
+}
 pub fn write_new(path:&Path,extension:&str,text:&str)->io::Result<PathBuf>{
     let mut path=path.to_owned();
     match path.extension().and_then(|x|x.to_str()){
@@ -176,6 +183,14 @@ mod tests{
     fn export_quotes_and_neutralizes_formulas(){
         assert_eq!(csv_field("a;\"b\nc"),"\"a;\"\"b\nc\"");
         assert_eq!(csv_field("=1+2"),"\"'=1+2\"");
+    }
+    #[test]
+    fn standalone_svg_has_namespace_and_strokes(){
+        let p=cioprg_ladder::parser::parse("/CIOPRG YAS\n//NAME TEST\nPART 1\nSTR #10010\nOUT #20010\nEND\n");
+        let s=standalone_svg(&p.sections[0].rungs[0]);
+        assert!(s.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+        assert!(s.contains(".wire{stroke:"));
+        assert!(s.ends_with("</svg>"));
     }
     #[test]
     fn safe_export_does_not_replace_existing_file(){

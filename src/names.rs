@@ -128,8 +128,10 @@ impl Names {
 
             if let Some(base) = block_base {
                 let (short, long) = split_names(line);
-                names.insert(&format!("{}", base + block_index), &short, &long);
-                block_index += 1;
+                if let Some(addr) = base.checked_add(block_index).filter(|_| block_index < 8) {
+                    names.insert(&addr.to_string(), &short, &long);
+                }
+                block_index = block_index.saturating_add(1);
             }
         }
         names
@@ -302,6 +304,13 @@ Retract,retract
 M209=ssssssss,LLLLLLLLLL
 M210=Aconfirm relay sticking,
 ";
+
+    #[test]
+    fn relay_blocks_do_not_overflow_or_spill_into_next_byte(){
+        let n=Names::parse("///18446744073709551615\nA\nB\n///11280\nA\nB\nC\nD\nE\nF\nG\nH\nBAD\n");
+        assert_eq!(n.short("11287"),Some("H"));
+        assert!(n.short("11288").is_none());
+    }
 
     #[test]
     fn parses_relay_block() {
