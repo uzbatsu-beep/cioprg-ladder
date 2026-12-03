@@ -74,3 +74,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 ## ⚖ Лицензия
 
 MIT. Оригинальный проект: [martyrartem-ai/cioprg-ladder](https://github.com/martyrartem-ai/cioprg-ladder). Исходное уведомление об авторских правах сохранено в LICENSE. Это независимый fork; не официальный продукт YASKAWA.
+
+## Оформление Windows GUI
+
+В правой части меню: палитра Blue/Cyan/Teal/Amber/Violet/Neutral, меню «Тема» (Светлая / Тёмная / Как в Windows) и кнопка быстрого переключения ☀/☾. Тема и палитра независимы. Настройки сохраняются в `%LOCALAPPDATA%\cioprg-ladder\appearance.conf`. По умолчанию Classic Light + Blue. Оформление не означает состояние сигналов контроллера. Нативные меню, скроллбары и общие системные диалоги остаются оформленными ОС; поддерживаемый DWM меняет заголовок окна. HTML-экспорт не изменён.

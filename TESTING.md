@@ -126,3 +126,14 @@ HTML использует экспорт Rust-индекса, но выполн�
 PR #10 CI correction: runs 47054983590 / 47054976650 failed at compile (src/main.rs:72, unescaped quotes in CLI help). Escaped quotes, added CLI help regression. Mnemonics scroll uses the same source_rows as rendering, including restored condition. All original tests retained; rerun Debug/Release CI before merge.
 
 PR #10 second CI correction: runs 47056276775 / 47056269240 compiled and reached tests, but HTML semantic index test failed (display address M001 instead of canonical M1). Export canonical keys via signals::normalize for addr/read/write and global bit keys, preserving display text. Original failing assertion retained. Added per-card parity regression for bit/word/register aliases and covered bits; browser interaction still requires manual acceptance.
+
+## UI-THEME.01 — TH-QA
+
+- TH-01: Light/Dark/System, все шесть палитр, быстрое переключение и независимость параметров. Нет потери текущей сети/поиска/масштаба.
+- TH-02: читаемость GDI Ladder, списка, выбранной сети, инспектора, вкладок и результатов; NC отличается символом, цвет не означает онлайн-статус.
+- TH-03: поле поиска, библиотека (включая --library), редактор комментария, выделение/клавиатура, меню и системные диалоги. Нативные меню/скроллбары могут оставаться светлыми; это документированное ограничение, не полная системная темизация.
+- TH-04: переключить тему Windows в System; фиксированные режимы не меняются. DWM заголовок по поддержке ОС.
+- TH-05: перезапуск, восстановление настроек, повреждённый/недоступный appearance.conf, ошибка сохранения, исходный LST и notes не меняются.
+- TH-06: resize, клавиатура/поиск, контекстные меню, hover; 50 переключений темы и палитры, GDI/USER до/после прогрева, отсутствие утечек. Точные visual/DPI/high-contrast сценарии требуют Windows-проверки.
+
+Автотесты src/theme.rs: 12 комбинаций цветов и контраст 4.5:1 для основных текстовых токенов, независимость, парсинг 18 конфигураций и сохранение/замена. Ручная QA ещё не подтверждена; WB/TB/NC/ES остаются открытыми. Tooltip, полноценная owner-draw темизация системных меню и High Contrast не заявлены. Публичный релиз только по запросу.

@@ -17,6 +17,7 @@ pub mod search;
 pub mod signals;
 pub mod selftest;
 pub mod svg;
+pub mod theme;
 
 pub use model::{BitRef, Expr, Out, Program, Rung, Section};
 
