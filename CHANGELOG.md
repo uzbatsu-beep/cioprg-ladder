@@ -1,3 +1,11 @@
+## Unreleased — GUI-NEXT.D-FIX.02 (PR #21, merged 2026-12-04)
+
+- CNT: отдельные входы C/R, OUT от Q в одной сети, provenance обоих входов; TMR completion state. Общий renderer NEXT/Win32/SVG/HTML и Help.
+- Проверка исходных границ CNT/TMR, Boolean replay обоих условий; отдельные YRC1000 implicit flag effects без изменения explicit XREF.
+- Исправлены синтетический demo и ошибочные регрессионные эталоны; CI 103/103 Debug и Release (1 ignored), NEXT 33/33, три smoke-отчёта PASS. Реальная приёмка ещё открыта.
+- HELP.01.FIX PR #19–20: форматирование, навигация, интерактивные примеры, Windows external URL/copy fallback; ручная приёмка завершена.
+- D.1/D.2 приняты. D.3 SF-A01–07, notes binding и D.4/D.5 открыты. Новая публичная версия не опубликована.
+
 ## 0.17.0-preview.1 — HELP.01
 
 - Автономный Help Center: справочник 37 записей, RU/EN, поиск, история, F1, графические примеры, временные диаграммы и интерактивная булева модель.

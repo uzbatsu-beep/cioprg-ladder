@@ -1,10 +1,10 @@
 # cioprg-ladder
 
-**Офлайн-просмотрщик и анализатор CIOPRG.LST для YASKAWA YRC1000.** Rust, нативный Win32/GDI, без внешних крейтов и WebView2.
+**Офлайн-просмотрщик и анализатор CIOPRG.LST для YASKAWA YRC1000.** Rust-ядро без внешних крейтов; GUI-NEXT на egui/eframe (Glow) и Legacy Win32/GDI, без WebView2.
 
 [![Windows Preview](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml/badge.svg)](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> ⚠️ Версия 0.15.1 — кандидат STAB-01A. Не использовать как единственный источник для изменения логики реального контроллера. Неполный разбор явно помечается. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+> ⚠️ Текущий NEXT-кандидат 0.17.0-preview.1, ядро/Legacy 0.15.9; PR #21 merged, D.3–D.5 не завершены. Не использовать как единственный источник для изменения логики реального контроллера. Неполный разбор явно помечается. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 ## 🧩 Назначение
 
@@ -57,7 +57,7 @@ cargo test --locked --release --target x86_64-pc-windows-msvc
 cargo build --locked --release --target x86_64-pc-windows-msvc
 ```
 
-Требуется Rust stable и MSVC Build Tools с Windows SDK. Текущий release-профиль без оптимизации — временное ограничение до STAB-01B.
+Требуется Rust stable и MSVC Build Tools с Windows SDK. Release-профиль оптимизирован (opt-level=3, lto=false). Для NEXT: cargo test --locked --manifest-path gui-next/Cargo.toml и cargo build --locked --release --manifest-path gui-next/Cargo.toml с тем же Windows target.
 
 ## 📚 Документация
 
