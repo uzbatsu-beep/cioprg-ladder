@@ -7,6 +7,7 @@ use Certainty::{Modeled, Potential};
 
 pub(super) fn build(p: &Program, profile: Profile) -> Graph {
     let mut g = Graph::empty(profile);
+    if profile == Profile::Unspecified { g.issue(None, "TRACE: controller profile unspecified; model-specific semantics not certified"); }
     for w in &p.warnings { g.issue(None, w.clone()); }
     // Index warnings expose unsupported operand/range cases without changing XREF.
     for w in signals::Index::build(p).warnings { g.issue(None, w); }
@@ -250,12 +251,13 @@ fn block_move(g: &mut Graph, guard: NodeId, conditional: bool, args: &[String], 
     let dst: Vec<_> = dst.iter().filter_map(|a| g.intern(a)).collect();
     let same_kind = signals::classify(&args[0]) == signals::classify(&args[2]);
     let odd_register = bytes % 2 != 0 && signals::classify(&args[0]) == Kind::Register;
-    let overlap = src.iter().copied().collect::<BTreeSet<_>>().intersection(&dst.iter().copied().collect()).next().is_some();
+    let source_set: BTreeSet<_> = src.iter().copied().collect();
+    let overlap = dst.iter().any(|d| source_set.contains(d));
     let certainty = if !same_kind || odd_register || overlap {
         g.issue(Some(s), "TRACE: mixed, partial-register or overlapping BMOV is potential; byte order/retention not certified");
         Potential
     } else { Modeled };
-    transfer(g, "BMOV", guard, conditional || odd_register, &src, &dst, s, s, 0, 2, certainty, same_kind);
+    transfer(g, "BMOV", guard, conditional || odd_register, &src, &dst, s, s, 0, 2, certainty, same_kind && !overlap);
 }
 fn move_data(g: &mut Graph, guard: NodeId, conditional: bool, args: &[String], s: Source) {
     if args.len() != 2 { g.issue(Some(s), "TRACE: MOV operand count mismatch"); return; }
@@ -263,15 +265,16 @@ fn move_data(g: &mut Graph, guard: NodeId, conditional: bool, args: &[String], s
     let dst = operand(g, &args[1], s.operand(1, None), false, true);
     let same_kind = signals::classify(&args[0]) == signals::classify(&args[1]);
     let constant = matches!(&g.nodes[src[0]].kind, NodeKind::Constant(_));
-    let precise = same_kind && src.len() == dst.len();
-    let certainty = if precise || constant { Modeled } else {
+    let valid = src.iter().chain(&dst).all(|&id| !matches!(&g.nodes[id].kind, NodeKind::Unresolved(_)));
+    let precise = valid && same_kind && src.len() == dst.len();
+    let certainty = if valid && (precise || constant) { Modeled } else {
         g.issue(Some(s), "TRACE: mixed-width MOV influence is potential; exact bit mapping not certified");
         Potential
     };
     transfer(g, "MOV", guard, conditional, &src, &dst, s, s, 0, 1, certainty, precise);
-    flags(g, "MOV", guard, &[(0, src)], s);
+    flags(g, "MOV", guard, &[(0, src)], s, certainty);
 }
-fn flags(g: &mut Graph, op: &str, guard: NodeId, inputs: &[(usize, Vec<NodeId>)], s: Source) {
+fn flags(g: &mut Graph, op: &str, guard: NodeId, inputs: &[(usize, Vec<NodeId>)], s: Source, certainty: Certainty) {
     let effects = signals::yrc1000_flag_effects(op);
     if effects.is_empty() { return; }
     if g.profile != Profile::Yrc1000 {
@@ -284,7 +287,7 @@ fn flags(g: &mut Graph, op: &str, guard: NodeId, inputs: &[(usize, Vec<NodeId>)]
             control(g, guard, n, s, Relation::Control);
             for (param, ids) in inputs {
                 for (lane, &id) in ids.iter().enumerate() {
-                    g.edge(id, n, Relation::Data, s.operand(*param, Some(lane)), Modeled);
+                    g.edge(id, n, Relation::Data, s.operand(*param, Some(lane)), certainty);
                 }
             }
         } else {
@@ -293,7 +296,7 @@ fn flags(g: &mut Graph, op: &str, guard: NodeId, inputs: &[(usize, Vec<NodeId>)]
             g.edge(zero, n, Relation::Data, s, Modeled);
         }
         if let Some(dest) = g.intern(address) {
-            g.edge(n, dest, Relation::Implicit(effect), s, Modeled);
+            g.edge(n, dest, Relation::Implicit(effect), s, if effect == FlagEffect::Calculated { certainty } else { Modeled });
         }
     }
 }
@@ -313,10 +316,22 @@ fn generic(g: &mut Graph, guard: NodeId, conditional: bool, op: &str, args: &[St
     let byte = matches!(op, "BIN" | "BCD" | "WAND" | "WOR" | "WXOR" | "WNOT" | "SHL" | "SHR" | "ROL" | "ROR" | "CMP");
     let mut inputs = vec![];
     let mut writes = vec![];
+    let mut invalid_type = false;
     for (i, (param, arg)) in info.params.iter().zip(args).enumerate() {
         let read = matches!(param.role, Role::Read | Role::ReadWrite);
         let write = matches!(param.role, Role::Write | Role::ReadWrite);
         let ps = s.operand(i, None);
+        let kind = signals::classify(arg);
+        let allowed = match kind {
+            Kind::Register => arg.to_ascii_uppercase().starts_with('M') && param.types.contains("M000"),
+            Kind::Bit => param.types.contains("реле (байт)") || (pulse && write),
+            Kind::Word => param.types.contains("реле (слово)"),
+            Kind::Constant => read && arg.trim().parse::<u16>().is_ok(),
+        };
+        if !allowed {
+            invalid_type = true;
+            g.issue(Some(ps), format!("TRACE: {op} operand type not confirmed: {arg}"));
+        }
         let ids = operand(g, arg, ps, read, byte);
         if read { inputs.push((i, ids.clone())); }
         if write {
@@ -331,9 +346,8 @@ fn generic(g: &mut Graph, guard: NodeId, conditional: bool, op: &str, args: &[St
     // A bitwise/data conversion graph without a certified lane formula is a
     // conservative potential influence, never an exact Boolean bit relation.
     let potential = byte && args.iter().any(|a| matches!(signals::classify(a), Kind::Bit | Kind::Word));
-    let certainty = if potential {
-        g.issue(Some(s), format!("TRACE: {op} bit/word influence not exact per lane")); Potential
-    } else { Modeled };
+    if potential { g.issue(Some(s), format!("TRACE: {op} bit/word influence not exact per lane")); }
+    let certainty = if potential || invalid_type { Potential } else { Modeled };
     for (param, ids) in &inputs {
         for (lane, &id) in ids.iter().enumerate() {
             g.edge(id, n, Relation::Data, s.operand(*param, Some(lane)), certainty);
@@ -347,5 +361,5 @@ fn generic(g: &mut Graph, guard: NodeId, conditional: bool, op: &str, args: &[St
             g.edge(n, id, Relation::Write, s.operand(param, Some(lane)), certainty);
         }
     }
-    flags(g, op, guard, &inputs, s);
+    flags(g, op, guard, &inputs, s, certainty);
 }

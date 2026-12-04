@@ -116,7 +116,7 @@ impl Graph {
             for &eid in adj {
                 let edge = &self.edges[eid];
                 let next = if forward { edge.to } else { edge.from };
-                let cost = usize::from(self.is_signal(next));
+                let cost = if self.is_signal(next) { 1 } else { 0 };
                 let nd = d.saturating_add(cost);
                 // Stop expansion at a reached signal on the depth frontier.
                 // Retain a closing edge to an already visited node (cycle).
