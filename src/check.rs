@@ -38,7 +38,7 @@ pub fn stats(p: &Program) -> Stats {
     for rung in p.rungs() {
         s.rungs += 1;
         s.instrs += rung.instrs.len();
-        if let Some(c) = &rung.cond {
+        for (c, _) in rung.conditions() {
             let mut list = Vec::new();
             c.contacts(&mut list);
             s.contacts += list.len();
