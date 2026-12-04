@@ -1,5 +1,5 @@
 //! Geometry adapter for the NEXT viewer. Core topology stays unchanged.
-use crate::{document::{Document, Network}, engineering::{self,Action,Target}, theme};
+use crate::{document::{Document, Network, source_rows}, engineering::{self,Action,Target}, theme, workspace::Options};
 use cioprg_ladder::{instr::{self, Category}, layout::{self, Prim, RungLayout}, model::Program, signals::{self, Kind}, theme::Settings};
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
@@ -18,7 +18,16 @@ struct Geometry {
     row_height: f32,
     width: f32,
     height: f32,
+    ladder_height:f32,
+    note:Vec<String>,
+    source:Vec<(usize,String,String)>,
+    annotations:Vec<Vec<Vec<Annotation>>>,
 }
+#[derive(Clone,Debug)]
+struct Annotation{text:String,note:bool}
+const ANNO_LINE:f32=14.0;
+const SOURCE_LINE:f32=18.0;
+
 fn parameter_name(op: &str, i: usize) -> String {
     instr::info(op).and_then(|info|info.params.get(i)).map(|p|p.name.to_owned())
         .unwrap_or_else(||format!("P{}",i+1))
@@ -30,21 +39,83 @@ fn block_width(op: &str, args: &[String], original: f64) -> f64 {
     }
     width.max(original)
 }
+#[cfg(test)]
 fn block_height(n: usize) -> f32 { 26.0 + 20.0 * n.max(1) as f32 + 8.0 }
+fn wrap(s:&str,limit:usize)->Vec<String>{
+    let mut result=Vec::new();
+    for line in s.split('\n'){
+        let mut row=String::new();let mut len=0;
+        for c in line.chars(){
+            if len==limit{result.push(std::mem::take(&mut row));len=0;}
+            row.push(c);len+=1;
+        }
+        result.push(row);
+    }
+    result
+}
+fn annotations(doc:&Document,addr:&str,o:Options)->Vec<Annotation>{
+    if signal_address(addr).is_none(){return Vec::new();}
+    let mut rows=Vec::new();
+    if o.names{
+        if let Some(n)=doc.names.short(addr).or_else(||doc.names.long(addr)){
+            rows.extend(wrap(n,24).into_iter().map(|text|Annotation{text,note:false}));
+        }
+    }
+    if o.signal_notes{
+        if let Some(n)=doc.notes.signal(addr){
+            rows.extend(wrap(n,24).into_iter().map(|text|Annotation{text,note:true}));
+        }
+    }
+    rows
+}
+fn param_height(rows:&[Annotation])->f32{20.0+ANNO_LINE*rows.len() as f32}
+fn annotated_block_height(rows:&[Vec<Annotation>])->f32{34.0+if rows.is_empty(){20.0}else{rows.iter().map(|r|param_height(r)).sum::<f32>()}}
+fn annotation_width(rows:&[Annotation])->f64{
+    rows.iter().map(|r|r.text.chars().count() as f64*11.0+16.0).fold(0.0,f64::max)
+}
 impl Geometry {
-    fn new(raw:RungLayout)->Self {
-        let mut expansions=Vec::new();
+    fn new(raw:RungLayout)->Self {Self::build(raw,None,Options{source:false,names:false,network_notes:false,signal_notes:false,..Default::default()},80)}
+    fn build(raw:RungLayout,doc:Option<(&Document,Network)>,o:Options,note_chars:usize)->Self {
+        let mut expansions:Vec<Expansion>=Vec::new();
         let mut row_height=66.0_f32;
+        let mut all=Vec::new();
         for prim in &raw.prims {
-            if let Prim::Box{x,w,op,args,..}=prim {
-                expansions.push(Expansion{end:x+w,extra:block_width(op,args,*w)-w});
-                row_height=row_height.max(block_height(args.len())+16.0);
-            }
+            let get=|addr:&str|doc.map_or_else(Vec::new,|(d,_)|annotations(d,addr,o));
+            let rows=match prim {
+                Prim::Contact{x,label,..}|Prim::Coil{x,label,..}=>{
+                    let width=(if matches!(prim,Prim::Contact{..}){CONTACT}else{COIL}) as f64;
+                    let rows=get(label);
+                    expansions.push(Expansion{end:x+width,extra:(annotation_width(&rows)-width).max(0.0)});
+                    if !rows.is_empty(){row_height=row_height.max(2.0*(32.0+ANNO_LINE*rows.len() as f32)+8.0);}
+                    vec![rows]
+                }
+                Prim::Box{x,w,op,args,..}=>{
+                    let rows:Vec<_>=args.iter().map(|arg|get(arg)).collect();
+                    let width=rows.iter().map(|r|annotation_width(r)).fold(block_width(op,args,*w),f64::max);
+                    expansions.push(Expansion{end:x+w,extra:width-w});
+                    row_height=row_height.max(annotated_block_height(&rows)+16.0);
+                    rows
+                }
+                _=>Vec::new(),
+            };
+            all.push(rows);
         }
         expansions.sort_by(|a,b|a.end.total_cmp(&b.end));
+        // Equal branch endpoints must share one expansion, not the sum of duplicate labels.
+        let mut merged:Vec<Expansion>=Vec::new();
+        for e in expansions{
+            if let Some(last)=merged.last_mut().filter(|last|(last.end-e.end).abs()<1e-7){last.extra=last.extra.max(e.extra);}
+            else{merged.push(e);}
+        }
+        let expansions=merged;
         let width=(raw.width+expansions.iter().map(|e|e.extra).sum::<f64>()) as f32+2.0*PAD;
-        let height=HEADER+2.0*PAD+row_height*raw.rows as f32;
-        Self{raw,expansions,row_height,width,height}
+        let note=doc.filter(|_|o.network_notes).and_then(|(d,k)|d.bound_note(k)).map_or_else(Vec::new,|s|wrap(s,note_chars.max(1)));
+        let source=doc.filter(|_|o.source).and_then(|(d,k)|d.rung(k)).map_or_else(Vec::new,|r|source_rows(r).iter().map(|i|(i.line,i.raw.clone(),i.op.clone())).collect());
+        let note_h=if note.is_empty(){0.0}else{8.0+ANNO_LINE*note.len() as f32};
+        let ladder_height=HEADER+note_h+2.0*PAD+row_height*raw.rows as f32;
+        let source_height=HEADER+2.0*PAD+SOURCE_LINE*source.len() as f32;
+        let height=ladder_height.max(source_height);
+        Self{raw,expansions,row_height,width,height,ladder_height,note,source,annotations:all}
     }
     fn x(&self,x:f64)->f32 {
         (x+self.expansions.iter().filter(|e|e.end<=x+1e-7).map(|e|e.extra).sum::<f64>()) as f32
@@ -55,6 +126,7 @@ pub struct Cache {
     entries: Vec<Entry>,
     starts: Vec<f32>, // unscaled cumulative heights, final entry = total
     width:f32,
+    source_width:f32,
 }
 impl Cache {
     pub fn new(program:&Program)->Self {
@@ -69,7 +141,18 @@ impl Cache {
                 entries.push(Entry{key:Network{section,offset},geometry});
             }
         }
-        Self{entries,starts,width}
+        Self{entries,starts,width,source_width:0.0}
+    }
+    fn presentation(doc:&Document,o:Options,note_chars:usize)->Self{
+        let mut entries=Vec::new();let mut starts=vec![0.0];let mut width=0.0_f32;
+        for e in &doc.geometry.entries{
+            let geometry=Geometry::build(e.geometry.raw.clone(),Some((doc,e.key)),o,note_chars);
+            width=width.max(geometry.width);
+            starts.push(starts.last().copied().unwrap_or(0.0)+geometry.height+GAP);
+            entries.push(Entry{key:e.key,geometry});
+        }
+        let source_width=entries.iter().flat_map(|e|e.geometry.source.iter()).map(|(_,s,_)|s.chars().count() as f32*9.0+54.0).fold(0.0,f32::max);
+        Self{entries,starts,width,source_width}
     }
     fn position(&self,key:Network)->Option<usize>{
         self.entries.binary_search_by_key(&(key.section,key.offset),|e|(e.key.section,e.key.offset)).ok()
@@ -130,13 +213,15 @@ pub struct View {
     jump:bool,
     pub picked:Option<Selection>,
     context:Option<Target>,
+    presentation:Option<(u64,Options,usize,Cache)>,
+    ladder_x:f32,source_x:f32,
 }
 impl Default for View {
-    fn default()->Self{Self{feed:true,zoom:1.0,jump:true,picked:None,context:None}}
+    fn default()->Self{Self{feed:true,zoom:1.0,jump:true,picked:None,context:None,presentation:None,ladder_x:0.0,source_x:0.0}}
 }
 impl View {
     pub fn navigate(&mut self){self.jump=true;self.picked=None;self.context=None;}
-    pub fn reset_document(&mut self){self.navigate();}
+    pub fn reset_document(&mut self){self.navigate();self.presentation=None;self.ladder_x=0.0;self.source_x=0.0;}
     pub fn select_line(&mut self,doc:&Document,key:Network,line:usize){
         self.navigate();
         if let Some((rung,entry))=doc.rung(key).zip(doc.geometry.position(key).map(|i|&doc.geometry.entries[i])){
@@ -162,7 +247,8 @@ impl View {
     fn change_zoom(&mut self,v:f32){self.zoom=v.clamp(0.4,2.5);self.jump=true;}
     pub fn zoom_by(&mut self,delta:f32){self.change_zoom(self.zoom+delta);}
     pub fn zoom_reset(&mut self){self.change_zoom(1.0);}
-    pub fn show(&mut self,ui:&mut egui::Ui,doc:&Document,selected:&mut Option<Network>,settings:Settings,action:&mut Option<Action>)->bool{
+    pub fn keep_viewport(&mut self){self.jump=false;}
+    pub fn show(&mut self,ui:&mut egui::Ui,doc:&Document,selected:&mut Option<Network>,settings:Settings,options:&mut Options,source_line:Option<usize>,action:&mut Option<Action>)->bool{
         let previous=*selected;
         ui.horizontal(|ui|{
             if ui.add_enabled(selected.is_some(),egui::Button::new("⊞")).on_hover_text("Комментарий к сети").clicked(){if let Some(k)=*selected{*action=Some(Action::Edit(Target::Network(k)));}}
@@ -182,22 +268,38 @@ impl View {
                 self.change_zoom(self.zoom * factor);
             }
         }
-        let cache=&doc.geometry;
-        if cache.entries.is_empty(){ui.weak("Нет сетей Ladder");return false;}
-        let chosen=(*selected).and_then(|k|cache.position(k)).unwrap_or(0);
         let z=self.zoom;
         let available=ui.available_size();
-        let mut scroll=egui::ScrollArea::both().id_salt(if self.feed{"ladder-feed"}else{"ladder-focus"})
-            .auto_shrink([false,false]).on_drag_cursor(egui::CursorIcon::Grabbing);
+        // Shared vertical extent. Each horizontal column has its own clip and offset.
+        let width=(available.x-12.0).max(1.0);
+        let split=if options.source{width*options.ratio as f32/100.0}else{width};
+        let note_chars=((split/z-20.0)/11.0).floor().max(1.0) as usize;
+        if self.presentation.as_ref().is_none_or(|(rev,o,n,_)|*rev!=doc.revision||*o!=*options||*n!=note_chars){
+            self.presentation=Some((doc.revision,*options,note_chars,Cache::presentation(doc,*options,note_chars)));
+        }
+        let cache=&self.presentation.as_ref().unwrap().3;
+        if cache.entries.is_empty(){ui.weak("Нет сетей Ladder");return false;}
+        let chosen=(*selected).and_then(|k|cache.position(k)).unwrap_or(0);
+        let feed=self.feed;
+        let content_w=if feed{cache.width}else{cache.entries[chosen].geometry.width}*z;
+        let max_x=(content_w-split).max(0.0);
+        let code_w=if options.source{width-split-4.0}else{0.0};
+        let max_code=if options.source{cache.source_width*z-code_w}else{0.0};
+        self.ladder_x=self.ladder_x.clamp(0.0,max_x);
+        self.source_x=self.source_x.clamp(0.0,max_code.max(0.0));
+        if max_x>0.0||max_code>0.0{
+            ui.horizontal(|ui|{
+                if max_x>0.0{ui.label("Ladder ↔");ui.add(egui::Slider::new(&mut self.ladder_x,0.0..=max_x).show_value(false));}
+                if max_code>0.0{ui.label("LST ↔");ui.add(egui::Slider::new(&mut self.source_x,0.0..=max_code).show_value(false));}
+            });
+        }
+        let available=ui.available_size();
+        let mut scroll=egui::ScrollArea::vertical().id_salt(if feed{"ladder-feed"}else{"ladder-focus"}).auto_shrink([false,false]).on_drag_cursor(egui::CursorIcon::Grabbing);
         if self.jump{
-            if self.feed{scroll=scroll.vertical_scroll_offset(cache.starts[chosen]*z);}
-            else{scroll=scroll.vertical_scroll_offset(0.0).horizontal_scroll_offset(0.0);}
+            scroll=scroll.vertical_scroll_offset(if feed{cache.starts[chosen]*z}else{0.0});
             self.jump=false;
         }
-        let feed=self.feed;
         let total=if feed{cache.total()*z}else{cache.entries[chosen].geometry.height*z};
-        let width=(if feed{cache.width}else{cache.entries[chosen].geometry.width}*z).max(available.x);
-        // Reserve the entire extent; only the visible variable-height networks are painted.
         scroll.show_viewport(ui,|ui,viewport|{
             let (canvas,response)=ui.allocate_exact_size(vec2(width,total.max(available.y)),Sense::click());
             let painter=ui.painter_at(canvas);
@@ -208,23 +310,59 @@ impl View {
             if right{self.context=None;}
             let click=(response.clicked()||right).then(||response.interact_pointer_pos()).flatten();
             for i in range{
-                let entry=&cache.entries[i];
-                let g=&entry.geometry;
+                let entry=&cache.entries[i];let g=&entry.geometry;
                 let y=if feed{cache.starts[i]*z}else{((available.y-g.height*z)*0.5).max(0.0)};
                 let rect=Rect::from_min_size(canvas.min+vec2(0.0,y),vec2(width,g.height*z));
                 if !painter.clip_rect().intersects(rect){continue;}
                 let rung=doc.rung(entry.key).expect("cache belongs to document");
                 let is_selected=*selected==Some(entry.key);
-                let note=doc.bound_note(entry.key).map(|s|format!(" · {}",s.lines().next().unwrap_or(""))).unwrap_or_else(||if doc.stored_note(&Target::Network(entry.key)).is_some(){" · [?]".into()}else{String::new()});
-                let hits=paint_network(&painter,rect,g,z,settings,entry.key,
-                    &format!("{} · сеть {}    LST {}{}",doc.program.sections[entry.key.section].title,rung.index,rung.line,note),
-                    is_selected,self.picked.as_ref());
-                if let Some(pos)=click.filter(|p|rect.contains(*p)&&painter.clip_rect().contains(*p)){
+                let left=Rect::from_min_size(rect.min,vec2(split,rect.height()));
+                let left_painter=painter.with_clip_rect(left.intersect(painter.clip_rect()));
+                let mark=if options.network_notes&&doc.stored_note(&Target::Network(entry.key)).is_some()&&doc.bound_note(entry.key).is_none(){" · [?]"}else{""};
+                let hits=paint_network(&left_painter,left,g,z,settings,entry.key,
+                    &format!("{} · сеть {}    LST {}{}",doc.program.sections[entry.key.section].title,rung.index,rung.line,mark),
+                    is_selected,self.picked.as_ref(),self.ladder_x);
+                if options.source{
+                    let code=Rect::from_min_max(pos2(left.right()+4.0,rect.top()),rect.max);
+                    let cp=painter.with_clip_rect(code.intersect(painter.clip_rect()));
+                    cp.rect_filled(code,0.0,theme::color(c.panel));
+                    let head=Rect::from_min_size(code.min,vec2(code.width(),HEADER*z));
+                    cp.rect_filled(head,0.0,theme::color(if is_selected{c.selection}else{c.header}));
+                    cp.text(head.left_center()+vec2(7.0,0.0),Align2::LEFT_CENTER,"Исходный код · LST",FontId::proportional(12.0*z),theme::color(c.dim));
+                    for (n,(line,raw,op)) in g.source.iter().enumerate(){
+                        let row=Rect::from_min_size(code.min+vec2(0.0,(HEADER+PAD+n as f32*SOURCE_LINE)*z),vec2(code.width(),SOURCE_LINE*z));
+                        if is_selected&&(source_line==Some(*line)||self.picked.as_ref().is_some_and(|p|p.line==Some(*line))){
+                            cp.rect_filled(row,0.0,theme::color(c.selection));
+                        }
+                        let num=Rect::from_min_size(row.min,vec2(48.0*z,row.height()));
+                        cp.text(num.right_center()-vec2(4.0*z,0.0),Align2::RIGHT_CENTER,line.to_string(),FontId::monospace(11.0*z),theme::color(c.dim));
+                        let text_rect=Rect::from_min_max(pos2(num.right(),row.top()),row.max);
+                        let rp=cp.with_clip_rect(text_rect.intersect(cp.clip_rect()));
+                        let origin=text_rect.left_center()-vec2(self.source_x,0.0);
+                        let split=raw.find(char::is_whitespace).unwrap_or(raw.len());
+                        let (mnemonic,tail)=raw.split_at(split);
+                        let font=FontId::monospace(12.0*z);
+                        let mr=rp.text(origin,Align2::LEFT_CENTER,mnemonic,font.clone(),category_color(op,c.dark));
+                        rp.text(pos2(mr.right(),origin.y),Align2::LEFT_CENTER,tail,font,theme::color(c.text));
+                        if !right&&click.is_some_and(|p|row.contains(p)&&cp.clip_rect().contains(p)){
+                            *action=Some(Action::Source(entry.key,*line));
+                        }
+                    }
+                    cp.line_segment([code.left_bottom(),code.right_bottom()],Stroke::new(1.0,theme::color(c.line)));
+                }
+                if let Some(pos)=click.filter(|p|left.contains(*p)&&left_painter.clip_rect().contains(*p)){
                     *selected=Some(entry.key);
                     self.picked=hits.into_iter().rev().find(|h|h.rect.contains(pos)).map(|h|h.selection);
                     if let Some(p)=self.picked.as_mut(){p.line=primitive_line(rung,&g.raw.prims,p.primitive,p.parameter);}
                     if right{self.context=Some(self.picked.as_ref().and_then(|p|p.address.clone()).map(Target::Signal).unwrap_or(Target::Network(entry.key)));}
                 }
+            }
+            if options.source{
+                let clip=canvas.intersect(painter.clip_rect());
+                let divider=Rect::from_min_max(pos2(canvas.left()+split,clip.top()),pos2(canvas.left()+split+4.0,clip.bottom()));
+                painter.rect_filled(divider,0.0,theme::color(c.line));
+                let drag=ui.interact(divider.expand(2.0),ui.scope_id().with("source-divider"),Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                if drag.dragged(){if let Some(pos)=drag.interact_pointer_pos(){options.ratio=(((pos.x-canvas.left())/width*100.0).round() as i32).clamp(50,85) as u8;}}
             }
             response.context_menu(|ui|{if let Some(target)=self.context.clone(){engineering::menu(ui,target,action);}else{ui.close();}});
         });
@@ -272,7 +410,10 @@ fn category_color(op:&str,dark:bool)->Color32{
 fn signal_address(s:&str)->Option<String>{
     (signals::classify(s)!=Kind::Constant).then(||s.to_owned())
 }
-fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Network,title:&str,selected:bool,picked:Option<&Selection>)->Vec<Hit>{
+fn annotation_color(note:bool,dark:bool)->Color32{
+    if note{Color32::from_rgb(if dark{106}else{20},if dark{208}else{112},if dark{157}else{74})}else{Color32::from_rgb(if dark{137}else{30},if dark{188}else{84},if dark{249}else{164})}
+}
+fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Network,title:&str,selected:bool,picked:Option<&Selection>,pan:f32)->Vec<Hit>{
     let c=theme::colors(settings);
     let wire=theme::color(c.wire);
     let accent=theme::color(c.accent);
@@ -288,31 +429,38 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
     if selected{p.rect_filled(Rect::from_min_size(rect.min,vec2(3.0,HEADER*z)),0.0,accent);}
     p.text(header.min+vec2(8.0,HEADER*z/2.0),Align2::LEFT_CENTER,title,FontId::proportional((12.0*z).max(9.0)),if selected{accent}else{dim});
     p.line_segment([rect.left_bottom(),rect.right_bottom()],Stroke::new(1.0,border));
-    let ox=rect.left()+((rect.width()-g.width*z)*0.5).max(0.0)+PAD*z;
-    let oy=rect.top()+(HEADER+PAD+g.row_height/2.0)*z;
+    let note_h=if g.note.is_empty(){0.0}else{8.0+ANNO_LINE*g.note.len() as f32};
+    for (n,text) in g.note.iter().enumerate(){
+        p.text(rect.left_top()+vec2(10.0*z,(HEADER+4.0+n as f32*ANNO_LINE)*z),Align2::LEFT_TOP,text,FontId::monospace(11.0*z),annotation_color(true,c.dark));
+    }
+    let ox=rect.left()+((rect.width()-g.width*z)*0.5).max(0.0)+PAD*z-pan;
+    let oy=rect.top()+(HEADER+note_h+PAD+g.row_height/2.0)*z;
+    debug_assert!(g.ladder_height<=g.height);
     let at=|x:f64,y:f64|pos2(ox+g.x(x)*z,oy+y as f32*g.row_height*z);
     let font=FontId::monospace((12.0*z).max(4.0));
     let mut hits=Vec::new();
     let line=|a:Pos2,b:Pos2|{p.line_segment([a,b],stroke);};
     let is_picked=|i:usize|picked.is_some_and(|s|s.network==key&&s.primitive==i);
     for (i,prim) in g.raw.prims.iter().enumerate(){
+        let anno=&g.annotations[i];
         match prim{
             Prim::Wire{x1,y1,x2,y2}=>line(at(*x1,*y1),at(*x2,*y2)),
             Prim::Rail{x,y1,y2}=>{p.line_segment([at(*x,*y1),at(*x,*y2)],Stroke::new((1.7*z).max(1.0),wire));}
             Prim::Contact{x,y,negated,label,..}=>{
                 let a=at(*x,*y);let b=at(*x+CONTACT as f64,*y);let mid=a.x+(b.x-a.x)/2.0;
-                let r=Rect::from_min_max(pos2(a.x+2.0*z,a.y-28.0*z),pos2(b.x-2.0*z,a.y+16.0*z));
+                let r=Rect::from_min_max(pos2(a.x+2.0*z,a.y-(30.0+ANNO_LINE*anno[0].len() as f32)*z),pos2(b.x-2.0*z,a.y+16.0*z));
                 if is_picked(i){p.rect_filled(r,3.0,theme::color(c.selection));}
                 let l=mid-10.0*z;let rr=mid+10.0*z;let h=11.0*z;
                 line(a,pos2(l,a.y));line(pos2(rr,a.y),b);
                 line(pos2(l,a.y-h),pos2(l,a.y+h));line(pos2(rr,a.y-h),pos2(rr,a.y+h));
                 if *negated{line(pos2(l-4.0*z,a.y+h+2.0*z),pos2(rr+4.0*z,a.y-h-2.0*z));}
+                for (j,row) in anno[0].iter().rev().enumerate(){p.text(pos2(mid,a.y-(31.0+j as f32*ANNO_LINE)*z),Align2::CENTER_BOTTOM,&row.text,FontId::monospace(11.0*z),annotation_color(row.note,c.dark));}
                 p.text(pos2(mid,a.y-17.0*z),Align2::CENTER_BOTTOM,label,font.clone(),if is_picked(i){accent}else{text});
                 hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:signal_address(label),op:None,line:None}});
             }
             Prim::Coil{x,y,negated,label,marker,..}=>{
                 let a=at(*x,*y);let b=at(*x+COIL as f64,*y);let mid=(a.x+b.x)/2.0;
-                let r=Rect::from_min_max(pos2(a.x+2.0*z,a.y-28.0*z),pos2(b.x-2.0*z,a.y+17.0*z));
+                let r=Rect::from_min_max(pos2(a.x+2.0*z,a.y-(30.0+ANNO_LINE*anno[0].len() as f32)*z),pos2(b.x-2.0*z,a.y+17.0*z));
                 if is_picked(i){p.rect_filled(r,3.0,theme::color(c.selection));}
                 line(a,pos2(mid-14.0*z,a.y));line(pos2(mid+14.0*z,a.y),b);
                 // Smooth quadratic arcs sampled into a polyline, independent of scale.
@@ -323,11 +471,12 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
                 }
                 if *negated{line(pos2(mid-9.0*z,a.y+12.0*z),pos2(mid+9.0*z,a.y-12.0*z));}
                 if let Some(m)=marker{p.text(pos2(mid,a.y),Align2::CENTER_CENTER,m,font.clone(),text);}
+                for (j,row) in anno[0].iter().rev().enumerate(){p.text(pos2(mid,a.y-(31.0+j as f32*ANNO_LINE)*z),Align2::CENTER_BOTTOM,&row.text,FontId::monospace(11.0*z),annotation_color(row.note,c.dark));}
                 p.text(pos2(mid,a.y-18.0*z),Align2::CENTER_BOTTOM,label,font.clone(),if is_picked(i){accent}else{text});
                 hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:signal_address(label),op:None,line:None}});
             }
             Prim::Box{x,y,w,op,args,tip,..}=>{
-                let a=at(*x,*y);let b=at(*x+*w,*y);let h=block_height(args.len())*z;
+                let a=at(*x,*y);let b=at(*x+*w,*y);let h=annotated_block_height(anno)*z;
                 let r=Rect::from_min_max(pos2(a.x,a.y-h/2.0),pos2(b.x,a.y+h/2.0));
                 let cat=category_color(op,c.dark);
                 p.rect_filled(r,4.0,panel);
@@ -336,13 +485,17 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
                 p.rect_filled(title,2.0,theme::color(c.header));
                 p.text(title.center(),Align2::CENTER_CENTER,op,FontId::proportional(13.0*z),cat);
                 hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:None,op:Some(op.clone()),line:None}});
+                let mut offset=26.0;
                 for (n,arg) in args.iter().enumerate(){
-                    let row=Rect::from_min_size(r.min+vec2(2.0*z,(26.0+20.0*n as f32)*z),vec2((r.width()-4.0*z).max(0.0),20.0*z));
+                    let rh=param_height(&anno[n]);
+                    let row=Rect::from_min_size(r.min+vec2(2.0*z,offset*z),vec2((r.width()-4.0*z).max(0.0),rh*z));
+                    offset+=rh;
                     let active=is_picked(i)&&picked.and_then(|s|s.parameter)==Some(n);
                     if active{p.rect_filled(row,2.0,theme::color(c.selection));}
                     let rp=p.with_clip_rect(row);
-                    rp.text(row.left_center()+vec2(6.0*z,0.0),Align2::LEFT_CENTER,parameter_name(op,n),FontId::proportional(11.0*z),dim);
-                    rp.text(row.right_center()-vec2(6.0*z,0.0),Align2::RIGHT_CENTER,arg,font.clone(),if active{accent}else{text});
+                    rp.text(row.left_top()+vec2(6.0*z,10.0*z),Align2::LEFT_CENTER,parameter_name(op,n),FontId::proportional(11.0*z),dim);
+                    rp.text(row.right_top()+vec2(-6.0*z,10.0*z),Align2::RIGHT_CENTER,arg,font.clone(),if active{accent}else{text});
+                    for (j,a) in anno[n].iter().enumerate(){rp.text(row.left_top()+vec2(6.0*z,(20.0+j as f32*ANNO_LINE)*z),Align2::LEFT_TOP,&a.text,FontId::monospace(11.0*z),annotation_color(a.note,c.dark));}
                     if n+1<args.len(){p.line_segment([row.left_bottom(),row.right_bottom()],Stroke::new(0.6,border));}
                     hits.push(Hit{rect:row,selection:Selection{network:key,primitive:i,parameter:Some(n),address:signal_address(arg),op:Some(op.clone()),line:None}});
                 }
@@ -407,5 +560,36 @@ mod provenance_tests{
         let r=&p.sections[0].rungs[0];let l=layout::layout_rung(r);
         let lines:Vec<_>=l.prims.iter().enumerate().filter_map(|(i,_)|primitive_line(r,&l.prims,i,None)).collect();
         assert_eq!(lines,vec![4,5,6,7]);
+    }
+}
+
+#[cfg(test)]
+mod annotations_tests{
+    use super::*;
+    #[test]
+    fn annotation_layout_and_source_share_one_extent(){
+        let mut doc=Document::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../samples/demo.lst")).unwrap();
+        let key=doc.first().unwrap();
+        doc.names.insert("#10010","Имя сигнала","длинное имя");
+        doc.notes.set_signal("#10010","Строка 1\nСтрока 2");
+        let binding=doc.binding(key).unwrap();
+        doc.notes.set_bound_network(key.section,doc.rung(key).unwrap().index,&binding,"Первая\nВторая\nТретья");
+        let cache=Cache::presentation(&doc,Options::default(),40);
+        let g=&cache.entries[0].geometry;
+        assert_eq!(g.note.len(),3);
+        assert_eq!(g.source.len(),2);
+        assert!(g.annotations.iter().flatten().flatten().any(|a|a.text=="Имя сигнала"&&!a.note));
+        assert_eq!(g.annotations.iter().flatten().flatten().filter(|a|a.note).count(),2);
+        assert!(g.height>doc.geometry.entries[0].geometry.height);
+        assert!(g.height>=g.ladder_height);
+        assert_eq!(cache.visible(cache.starts[1],cache.starts[2]),1..2);
+        let hidden=Cache::presentation(&doc,Options{source:false,names:false,network_notes:false,signal_notes:false,..Default::default()},40);
+        assert!(hidden.entries[0].geometry.note.is_empty());
+        assert!(hidden.entries[0].geometry.source.is_empty());
+        assert_eq!(hidden.entries[0].geometry.height,doc.geometry.entries[0].geometry.height);
+    }
+    #[test]
+    fn unicode_multiline_wrap_preserves_text(){
+        assert_eq!(wrap("абвг\n\nде",2),vec!["аб","вг","","де"]);
     }
 }
