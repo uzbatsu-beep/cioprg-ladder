@@ -70,7 +70,10 @@ impl Help{
                 if let Some(a)=catalog::topic(id){
                     ui.heading(if self.en{a.en}else{a.ru});ui.label(if self.en{a.body_en}else{a.body_ru});
                     if id=="examples"{examples::interactive(ui,&mut self.op,&mut self.a,&mut self.b,settings,self.en);}
-                    if id=="compat"||id=="addresses"{ui.hyperlink_to("YASKAWA Concurrent I/O Overview",catalog::OVERVIEW);ui.hyperlink_to("YRC1000 Concurrent I/O R12",catalog::MANUAL);}
+                    if id=="compat"||id=="addresses"{ui.hyperlink_to("YASKAWA Concurrent I/O Overview",catalog::OVERVIEW);ui.hyperlink_to("YRC1000 Concurrent I/O R12",catalog::MANUAL);
+                        ui.small(if self.en{"Third-party manual text copies (not authenticated PDFs)"}else{"Текстовые копии руководств на сторонних ресурсах (не проверенные PDF)"});
+                        for (name,url) in [("YRC1000",catalog::YRC_COPY),("DX200",catalog::DX200_COPY),("DX100 Rev2",catalog::DX100_COPY)]{ui.hyperlink_to(name,url);}
+                    }
                     if id=="home"{for (id,ru,en) in [("workspace","Рабочая область","Workspace"),("search","Поиск","Search"),("examples","Учебные примеры","Examples"),("compat","Источники","Sources")]{if ui.link(if self.en{en}else{ru}).clicked(){*next=Some(Page::Topic(id));}}}
                 }
             }
@@ -104,6 +107,10 @@ impl Help{
                 ui.separator();ui.small(i.source);
                 ui.small(if self.en{"Existing YRC1000 catalog; R12 contents cross-checked, full parameter/revision review pending."}else{"Существующий справочник YRC1000; сверено оглавление R12, полная сверка параметров и редакций ожидается."});
                 ui.hyperlink_to("YRC1000 Concurrent I/O R12",catalog::MANUAL);
+                if matches!(op.as_str(),"PART"|"END"|"TMR"|"CNT"){
+                    ui.small(if self.en{"Selected semantic details cross-checked against available manual copies."}else{"Отдельные положения сверены с доступными копиями руководств."});
+                    ui.hyperlink_to("YRC1000 · §12.2 (copy)",catalog::YRC_COPY);
+                }
                 ui.horizontal_wrapped(|ui|{
                     for id in ["addresses","compat","examples"]{if let Some(a)=catalog::topic(id){if ui.link(if self.en{a.en}else{a.ru}).clicked(){*next=Some(Page::Topic(id));}}}
                     for other in instr::all().iter().filter(|v|v.category==i.category&&v.op!=i.op){if ui.link(other.op).clicked(){*next=Some(Page::Instruction(other.op.into()));}}

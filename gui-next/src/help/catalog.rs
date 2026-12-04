@@ -1,5 +1,8 @@
 use cioprg_ladder::instr::{self,Category,InstrInfo};
 pub const MANUAL:&str="https://knowledge.motoman.com/hc/en-us/articles/40670912825362-YRC1000-OPTIONS-INSTRUCTIONS-FOR-CONCURRENT-I-O-R12";
+pub const YRC_COPY:&str="https://www.manualzz.com/doc/84663174/yaskawa-motoman-yrc1000-owner-s-manual";
+pub const DX200_COPY:&str="https://manualzz.com/doc/84662547/yaskawa-motoman-dx200-concurrent-i-o-owner-s-manual";
+pub const DX100_COPY:&str="https://studylib.net/doc/27476996/dx100---concurrent-io-rev2";
 pub const OVERVIEW:&str="https://knowledge.motoman.com/hc/en-us/articles/1500012236161-Concurrent-I-O-Overview";
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum Page{Topic(&'static str),Instruction(String),Diagnostic(String)}

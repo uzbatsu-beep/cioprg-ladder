@@ -188,3 +188,5 @@ D-FIX.01 CI correction: runs 47260785402 / 47260776557 compiled NEXT, 19/20 test
 HELP.01: tests for catalog coverage, exact/full-text search, context selection and Boolean examples. Manual H-01–06 in HELP.md. No new dependencies; locked Windows CI.
 
 HELP.01 source research: three parser tests cover documented PART 1→2 without intermediate END, missing final END including empty PART 2, and unexpected boundaries. No invented end_line, no suppression of final END. Repeat real audit before closing GN-DEF-04.
+
+HELP follow-up: synthetic examples use auxiliary relay addresses; CNT dedicated two-input sketch, cross-check sources accessible from Help. Validate visual appearance on Windows.
