@@ -67,3 +67,22 @@ UTF-8/ASCII; legacy encoding по образцам. Автомиграция orp
 D-01–03: 34/34 PASS на 47128760920; D-04: 10/13 PASS, FAIL 01/05/06 (журнал PR #15). Новая сборка требует проверки: FX-01 полные сетевые комментарии; FX-02 имена и комментарии всех типов элементов; FX-03 независимые переключатели и обновление после редактирования/импорта; FX-04 кнопки 24x24, скрытие/возврат панелей, перезапуск; FX-05 75/25, изменение разделителя, общий вертикальный scroll, отдельный горизонтальный, Лента/Фокус; FX-06 выбор кода/Ladder, исходная строка, поиск, F7; FX-07 новый локальный отчёт с источниками имён, повторный D-04.01; FX-08 PAR-END: требуется исходный фрагмент, не считать закрытым. Реальные fixtures и cutover остаются открытыми.
 
 Дополнение rc.3 — FX-09: три режима в Ленте/Фокусе, общая левая/правая линия шин у сетей разной ширины (если помещаются), 40–250%, широкие сети и горизонтальный pan, клики и переходы, split LST/скрытие исходника, сохранение после перезапуска. Старые настройки без alignment — Left. Автотесты offset и options; ручная проверка не выполнена.
+
+## GUI-NEXT.D-FIX.02 — Stateful Blocks & Semantic Integrity
+
+GD-01–09 approved; D.1 ED-01–09 PASS, D.2 D-05.01–08 PASS on 47305286136. HELP.01 accepted (PR #18–20), HF-10 10/10 and HF-05 retest 5/5. D.3 remains blocked by stateful CNT topology (CIO-DEF-01) and independent visual verification. The private YRC1000 fixture is not committed. Historical count 324/867 is not a valid golden count after CNT correction; expected source-derived logical network count is 323 (PART 1:23, PART 2:300), subject to local and original-editor verification. The old Boolean replay count alone cannot validate boundaries.
+
+SF-01–07: independent Count/Reset condition model, stateful completion Q, same-network following OUT, both input source references, shared geometry, independent raw-source boundary checks, nested and malformed synthetic regression cases.
+SF-08: model-specific arithmetic flag effects separate from explicit XREF, with source line, network, opcode and calculated/cleared classification; scan-start clearing and false execution condition documented, not an execution engine or reaching-definition solver. MOV only explicitly documented carry modeled; no universal controller claim.
+SF-09: shared Help Center renderer and illustrative models; no live simulation.
+SF-10: private fixture manual re-audit, not performed in CI.
+
+Repeat acceptance on successful new Windows Preview:
+- SF-A01: 323 expected networks / 867 instructions, PART 1 23 / PART 2 300, unchanged file hash; compare with original Yaskawa editor where available.
+- SF-A02: CNT one network, distinct C/R wires and Q-driven OUT, both source contacts and coil navigate to exact lines, no unexpected warnings.
+- SF-A03: TMR Q -> OUT, nested branches, ordinary contacts/coils and group transfers unaffected.
+- SF-A04: report stateful source boundaries checked with zero findings; normalized coverage, Boolean replay, explicit XREF parity, geometry and provenance valid; implicit flag effects listed separately.
+- SF-A05: Help CNT/TMR display, zoom, annotations, alignment, source synchronization; SVG/HTML and Legacy render correctly.
+- SF-A06: review effect coverage, unchanged explicit search and exact source provenance; no claim of complete TRACE.
+- SF-A07: remaining D-06 visual comparisons for the real YRC1000 file and available other controller files. D.3/D.4/D.5 not accepted until evidence recorded.
+Source: YRC1000 Concurrent I/O 178648-1CD §§12.1, 12.2.12–13, 12.3; official R12 index https://knowledge.motoman.com/hc/en-us/articles/40670912825362-YRC1000-OPTIONS-INSTRUCTIONS-FOR-CONCURRENT-I-O-R12 ; accessible manual copy https://www.scribd.com/document/573345245/Concurrent .

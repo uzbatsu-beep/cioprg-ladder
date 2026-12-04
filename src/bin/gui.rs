@@ -1429,7 +1429,8 @@ mod app {
                     x,
                     y,
                     w,
-                    op: _,
+                    op,
+                    reset_row,
                     title,
                     detail,
                     extra,
@@ -1438,9 +1439,14 @@ mod app {
                     let left = px(*x);
                     let top = py(*y) - (22.0 * s) as i32;
                     let right = left + (*w * s) as i32;
-                    let bottom = top + (44.0 * s) as i32;
+                    let bottom = py(*y+reset_row.unwrap_or(0.0)) + (22.0 * s) as i32;
                     let rect = Rect::new(left, top, right, bottom);
                     g.round_rect(rect, colors().panel, colors().block, 4);
+                    if let Some(reset)=reset_row {
+                        g.text(left-(14.0*s) as i32,py(*y)-(14.0*s) as i32,"C",colors().block,true);
+                        g.text(left-(14.0*s) as i32,py(*y+*reset)-(14.0*s) as i32,"R",colors().block,true);
+                    }
+                    if matches!(op.as_str(),"CNT"|"TMR") {g.text(right+(3.0*s) as i32,py(*y)-(14.0*s) as i32,"Q",colors().block,true);}
                     if !title.is_empty() {
                         g.text_center((left + right) / 2, top + (4.0 * s) as i32, title, colors().text);
                     }
@@ -1708,7 +1714,7 @@ mod app {
     }
 
     fn source_rows(rung: &cioprg_ladder::model::Rung) -> Vec<&cioprg_ladder::model::Instr> {
-        let mut rows:Vec<_>=rung.instrs.iter().chain(rung.condition_instrs.iter()).collect();
+        let mut rows:Vec<_>=rung.instrs.iter().chain(rung.all_condition_instrs()).collect();
         rows.sort_by_key(|i|i.line);
         rows.dedup_by_key(|i|i.line);
         rows
@@ -1796,7 +1802,7 @@ mod app {
             let r=match prim {
                 Prim::Contact{x,y,..}=>Rect::new(px(*x),py(*y)-(24.0*fit) as i32,px(*x)+(CONTACT_W*fit) as i32,py(*y)+(14.0*fit) as i32),
                 Prim::Coil{x,y,..}=>Rect::new(px(*x),py(*y)-(24.0*fit) as i32,px(*x)+(COIL_W*fit) as i32,py(*y)+(16.0*fit) as i32),
-                Prim::Box{x,y,w,..}=>{let top=py(*y)-(22.0*fit) as i32;Rect::new(px(*x),top,px(*x)+(*w*fit) as i32,top+(44.0*fit) as i32)}
+                Prim::Box{x,y,w,reset_row,..}=>{let top=py(*y)-(22.0*fit) as i32;Rect::new(px(*x),top,px(*x)+(*w*fit) as i32,py(*y+reset_row.unwrap_or(0.0))+(22.0*fit) as i32)}
                 _=>continue,
             };
             if r.contains(x,y) {

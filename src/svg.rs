@@ -203,7 +203,8 @@ pub fn rung_svg(r: &Rung) -> String {
                 x,
                 y,
                 w: bw,
-                op: _,
+                op,
+                reset_row,
                 args: _,
                 writes: _,
                 title,
@@ -223,11 +224,20 @@ pub fn rung_svg(r: &Rung) -> String {
                     esc(tip)
                 ));
                 s.push_str(&format!(
-                    "<rect class=\"bx\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"44\" rx=\"4\"/>",
+                    "<rect class=\"bx\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"4\"/>",
                     n(*x),
                     n(yp - 22.0),
-                    n(*bw)
+                    n(*bw),
+                    n(44.0 + reset_row.unwrap_or(0.0)*ROW_H)
                 ));
+                if let Some(reset)=reset_row {
+                    for (port,row) in [("C",*y),("R",*y+*reset)] {
+                        s.push_str(&format!("<text class=\"bd\" x=\"{}\" y=\"{}\" text-anchor=\"end\">{}</text>",n(x-3.0),n(py(row)-4.0),port));
+                    }
+                }
+                if matches!(op.as_str(),"CNT"|"TMR") {
+                    s.push_str(&format!("<text class=\"bd\" x=\"{}\" y=\"{}\">Q</text>",n(x+bw+3.0),n(yp-4.0)));
+                }
                 // Три строки как в руководстве: вход, инструкция, выход.
                 if !title.is_empty() {
                     s.push_str(&format!(

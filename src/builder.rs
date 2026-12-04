@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use crate::model::{BitRef, CoilKind, Expr, Instr, Out, Rung};
+use crate::model::{BitRef, CoilKind, CounterReset, Expr, Instr, Out, Rung};
 
 const CONTACT_OPS: [&str; 6] = ["STR", "STR-NOT", "AND", "AND-NOT", "OR", "OR-NOT"];
 
@@ -212,6 +212,7 @@ pub fn build(
             || !CONTACT_OPS.contains(&op)
                 && !matches!(op, "AND-STR" | "OR-STR" | "GSTR" | "GOUT");
         if is_output
+            && !matches!(op, "CNT" | "TMR")
             && m.cascadable
             && m.acc.is_none()
             && m.stack.is_empty()
@@ -247,6 +248,41 @@ pub fn build(
             last.extra.push(out);
             last.instrs.extend(m.buf.drain(..));
             m.cascadable = is_box;
+            i += 1;
+            continue;
+        }
+
+        // YRC1000 Concurrent I/O §12.2.13: the preceding two completed
+        // conditions are Count (stack) and Reset (accumulator). CNT consumes
+        // BOTH, so the following OUT is driven by the counter result.
+        if op == "CNT" {
+            if m.stack.len() != 1 || m.acc.is_none() {
+                warnings.push(format!("[ERROR PAR-CNT] строка {}: CNT требует два независимых условия C и R", instr.line));
+                m = Machine::new();
+                recovering = true;
+                i += 1;
+                continue;
+            }
+            let reset = m.acc.take().unwrap();
+            m.acc = m.stack.pop();
+            let out = Out::Func { op: instr.op.clone(), args: instr.args.clone(), line: instr.line };
+            let mut rung = finish(&mut m, out, section, instr.line, notes);
+            rung.counter_reset = Some(CounterReset { condition: reset.expr, instructions: reset.source });
+            rungs.push(rung);
+            i += 1;
+            continue;
+        }
+
+        // No ordinary output is allowed to silently leave a pending branch
+        // for the next network. An unfinished branch is a structural error.
+        if op == "TMR" && m.acc.is_none() {
+            warnings.push(format!("[ERROR PAR-TMR] строка {}: TMR требует входное условие", instr.line));
+            m = Machine::new(); recovering = true; i += 1; continue;
+        }
+        if is_output && !m.stack.is_empty() {
+            warnings.push(format!("[ERROR PAR-STACK] строка {}: выход при незакрытых ветвях", instr.line));
+            m = Machine::new();
+            recovering = true;
             i += 1;
             continue;
         }
@@ -330,6 +366,7 @@ fn finish(
         line: rung_line,
         cond,
         condition_instrs,
+        counter_reset: None,
         out,
         extra: Vec::new(),
         instrs: std::mem::take(&mut m.buf),

@@ -25,8 +25,8 @@ fn sections_and_rung_counts() {
     assert_eq!(p.sections.len(), 2);
     assert_eq!(p.sections[0].title, "PART 1");
     assert_eq!(p.sections[0].rungs.len(), 10);
-    // PART 2: CNT, CNT + OUT, TMR + OUT, GSTR, GOUT, MOV, OUT-NOT
-    assert_eq!(p.sections[1].rungs.len(), 6);
+    // PART 2: CNT, CNT + OUT, TMR + OUT, GRP + MOV, OUT-NOT.
+    assert_eq!(p.sections[1].rungs.len(), 5);
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
 }
 
@@ -76,20 +76,23 @@ fn parallel_group_is_one_or() {
 }
 
 #[test]
-fn counter_then_coil_reuses_the_first_branch() {
+fn counter_then_coil_uses_completion_in_one_network() {
     let p = program();
     let counter = &p.sections[1].rungs[1];
     assert_eq!(counter.out.op(), "CNT");
     assert_eq!(
         counter.cond,
-        Some(Expr::Bit(cioprg_ladder::BitRef::new("#10041"), false))
-    );
-    let coil = &p.sections[1].rungs[2];
-    assert_eq!(coil.out.op(), "OUT");
-    assert_eq!(
-        coil.cond,
         Some(Expr::Bit(cioprg_ladder::BitRef::new("#10040"), false))
     );
+    assert_eq!(
+        counter.counter_reset.as_ref().unwrap().condition,
+        Expr::Bit(cioprg_ladder::BitRef::new("#10041"), false)
+    );
+    assert_eq!(counter.stateful_result(), Some(cioprg_ladder::model::StatefulResult::CounterZero));
+    assert_eq!(counter.outputs().map(|o|o.op()).collect::<Vec<_>>(), vec!["CNT", "OUT"]);
+    assert!(matches!(&counter.extra[0], Out::Coil { bit, .. } if bit.addr == "20041"));
+    assert_eq!(p.sections[1].rungs[2].out.op(), "TMR");
+    assert!(check::stateful_boundaries(&p).findings.is_empty());
 }
 
 #[test]
@@ -108,6 +111,7 @@ fn unconditional_function_has_no_condition() {
 #[test]
 fn roundtrip_and_selftest_pass() {
     let p = program();
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
     assert!(check::roundtrip(&p).ok());
     let checked = selftest::run(&p, 64).expect("дерево должно совпадать со списком");
     assert!(checked > 0);

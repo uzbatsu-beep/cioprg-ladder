@@ -29,7 +29,7 @@ fn timer_shows_set_value_on_top_and_current_below() {
 
 #[test]
 fn counter_same_order() {
-    let (top, op, bottom) = box_of("CNT M479,250");
+    let (top, op, bottom) = box_of("STR #70011\nCNT M479,250\nOUT #70200");
     assert_eq!(op, "CNT");
     assert_eq!(top, "250");
     assert_eq!(bottom, "M479");
