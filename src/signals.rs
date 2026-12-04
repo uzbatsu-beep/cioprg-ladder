@@ -133,7 +133,7 @@ impl Index {
 
     fn add_rung(&mut self, _program: &Program, section: usize, global: usize, rung: &Rung) {
         // Source opcodes and positions follow the actual condition.
-        for source in &rung.condition_instrs {
+        for source in rung.all_condition_instrs() {
             if !matches!(source.op.as_str(), "STR" | "STR-NOT" | "AND" | "AND-NOT" | "OR" | "OR-NOT") {
                 continue;
             }
