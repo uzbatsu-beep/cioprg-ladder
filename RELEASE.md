@@ -2,16 +2,16 @@
 
 ## Preview
 
-GitHub Actions → Windows Preview → успешный run нужной ветки/SHA → Artifacts → Windows-Preview-<version>-<sha>. Внешний архив Actions содержит ZIP и файл .sha256. Распакуйте ZIP в отдельный каталог.
+GitHub Actions → Windows Preview → успешный run нужной ветки/SHA → Artifacts → основной `Windows-NEXT-Preview-<version>-<sha>`; дополнительный `Windows-Preview-<version>-<sha>` — Legacy. Внешний архив Actions содержит ZIP и файл .sha256. Распакуйте ZIP в отдельный каталог.
 
 ```powershell
-Get-FileHash .\cioprg-ladder-v0.15.9-windows-x64.zip -Algorithm SHA256
-Get-Content .\cioprg-ladder-v0.15.9-windows-x64.zip.sha256
+Get-FileHash .\ladder-next-0.17.0-preview.1-windows-x64.zip -Algorithm SHA256
+Get-Content .\ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
 ```
 
 Сверить хеши; в BUILD.txt доступны версия, SHA, номер run, target и rustc. Preview не является публичным Release. Если Actions отключены на fork, включить их во вкладке Actions.
 
-## Публикация v0.15.9 только по запросу владельца
+## Исторический механизм публикации Legacy v0.15.9 (только по запросу владельца)
 
 ```mermaid
 flowchart TD
@@ -35,6 +35,8 @@ flowchart TD
 
 **Регламент:** успешная приёмка и merge не являются запросом на публичный релиз. Preview формируется автоматически; publish_release запускается только по отдельному требованию владельца.
 
-## GUI-NEXT Preview (отдельно от Legacy release)
+## Cutover / CO-01–07
 
-NEXT 0.17.0-preview.1: артефакт Windows-NEXT-Preview-<version>-<sha>, содержит ZIP, SHA256 и BUILD.txt. Версия не различает все исправления; использовать точный SHA и Run ID. PR #21 прошёл CI 47320794689, merge 2581fae1b44d; использовать успешную сборку main либо подтверждённый SHA PR для SF-A01–07. Не смешивать с Windows-Preview ядра/Legacy 0.15.9. Публичный publish workflow по-прежнему относится к Legacy; для NEXT публичную публикацию отдельно согласовать после D-08. Не запускать publish в рамках аудита.
+Основной пакет NEXT 0.17.0-preview.1 включает ladder-next.exe и ladder.exe, BUILD.txt с role=primary, core_version, target, SHA, run и rustc. Дополнительный Legacy ZIP сохраняет существующее имя/состав, role=legacy и прежний механизм публикации. Проверка первичного ZIP: SHA256, состав, BUILD.txt, запуск упакованного CLI check и NEXT --audit на demo.lst; только после PASS загрузка артефакта. Версии и имена бинарников не меняются, идентифицировать по SHA и run.
+
+Приёмка SF/SP: Build 47344841308; CI main после QA-02: 47356220153. При cutover меняется упаковка, не исполняемый функционал. Публичная публикация NEXT не предусмотрена данным PR; существующий ручной Legacy publish не запускать без отдельного разрешения. Не путать Preview и Release.

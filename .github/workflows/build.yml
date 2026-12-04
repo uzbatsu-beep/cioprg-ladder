@@ -52,6 +52,7 @@ jobs:
           New-Item -ItemType Directory -Path package/samples | Out-Null
           Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst package/samples/
           "version=$version" | Set-Content package/BUILD.txt
+          "role=legacy" | Add-Content package/BUILD.txt
           "sha=$env:GITHUB_SHA" | Add-Content package/BUILD.txt
           "run=$env:GITHUB_RUN_ID" | Add-Content package/BUILD.txt
           "target=x86_64-pc-windows-msvc" | Add-Content package/BUILD.txt
@@ -116,6 +117,8 @@ jobs:
         run: cargo test --locked --manifest-path gui-next/Cargo.toml --target x86_64-pc-windows-msvc
       - name: NEXT optimized build
         run: cargo build --locked --release --manifest-path gui-next/Cargo.toml --target x86_64-pc-windows-msvc
+      - name: Build CLI for primary NEXT package
+        run: cargo build --locked --release --bin ladder --target x86_64-pc-windows-msvc
       - name: NEXT local acceptance smoke
         shell: pwsh
         run: |
@@ -177,11 +180,18 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
+          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe","$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder.exe" next-package/
+          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md,RELEASE.md,CHANGELOG.md,TECHNICAL_DEBT.md,TESTING.md,ROADMAP.md next-package/
           Copy-Item gui-next/Cargo.lock next-package/
           Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
+          $nextMeta = cargo metadata --locked --no-deps --format-version 1 --manifest-path gui-next/Cargo.toml | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $nextMeta.packages[0].version -ne "0.17.0-preview.1") { throw "Unexpected NEXT package version" }
+          $coreMeta = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Cannot read core version" }
           "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
+          "role=primary" | Add-Content next-package/BUILD.txt
+          "core_version=$($coreMeta.packages[0].version)" | Add-Content next-package/BUILD.txt
+          "target=x86_64-pc-windows-msvc" | Add-Content next-package/BUILD.txt
           "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
           "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
           rustc --version | Add-Content next-package/BUILD.txt
@@ -189,6 +199,30 @@ jobs:
           Compress-Archive -Path next-package/* -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
+      - name: Verify primary package
+        shell: pwsh
+        run: |
+          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
+          $expected = (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim().Split(' ')[0]
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) { throw "NEXT ZIP SHA256 mismatch" }
+          $verify = Join-Path $env:RUNNER_TEMP ("next-package-" + [guid]::NewGuid().ToString("N"))
+          Expand-Archive -LiteralPath $zip -DestinationPath $verify
+          foreach ($file in @("ladder-next.exe","ladder.exe","BUILD.txt","README.md","LICENSE","GUI-NEXT.md","ACCEPTANCE-NEXT.md","HELP.md","RELEASE.md","CHANGELOG.md","TECHNICAL_DEBT.md","TESTING.md","ROADMAP.md","Cargo.lock","samples/demo.lst","samples/timer.lst","samples/messages.lst")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $verify $file) -PathType Leaf)) { throw "NEXT ZIP missing $file" }
+          }
+          if (Test-Path -LiteralPath (Join-Path $verify "ladder-gui.exe")) { throw "Legacy GUI must remain in the supplementary package" }
+          $build = Get-Content -LiteralPath (Join-Path $verify "BUILD.txt")
+          foreach ($entry in @("role=primary","sha=$env:GITHUB_SHA","run=$env:GITHUB_RUN_ID","target=x86_64-pc-windows-msvc")) {
+            if ($build -cnotcontains $entry) { throw "NEXT BUILD.txt missing $entry" }
+          }
+          $sample = Join-Path $verify "samples/demo.lst"
+          & (Join-Path $verify "ladder.exe") check $sample
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CLI check failed" }
+          $report = Join-Path $verify "package-audit.txt"
+          $process = Start-Process -FilePath (Join-Path $verify "ladder-next.exe") -ArgumentList @("--audit", ('"' + $sample + '"'), ('"' + $report + '"')) -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $report -PathType Leaf)) { throw "Packaged NEXT audit failed" }
+          if ((Get-Content -LiteralPath $report) -cnotcontains "Automatic invariant status: PASS") { throw "Packaged NEXT report not PASS" }
+          Write-Output "CT-03: primary ZIP verified; packaged CLI and NEXT audit PASS."
       - name: Upload NEXT Preview
         uses: actions/upload-artifact@v4
         with:

@@ -11,8 +11,8 @@
 | STAB-01C | Семантика: типизированные адреса, роли, инструкции и диапазоны | PR #8/#9 merged, CI PASS; совместимость требует эталонов |
 | STAB-01D | Единый поиск CLI/GUI/HTML | PR #10 merged, CI PASS; ES-QA не подтверждена |
 | UI-THEME.01 | Classic Light, Graphite Dark, System; палитры, Win32, сохранение | PR #11 merged; TH 6/6 PASS |
-| STAB-01E | Надёжные имена, комментарии, миграция данных | D.1 / D-04 ACCEPTED; orphan/legacy encoding и повтор notes после SF остаются |
-| STAB-01F | Комплексная приёмка на реальных CIOPRG | D.3 / D-06 открыт; YRC1000 проверен на уровне источника, PR #21 merged, повтор Windows pending |
+| STAB-01E | Надёжные имена, комментарии, миграция данных | D.1 / D-04 ACCEPTED; SF-A05 PASS для YRC1000; общая orphan migration и legacy encoding остаются |
+| STAB-01F | Комплексная приёмка на реальных CIOPRG | D.3 / D-06 ACCEPTED для CIO-FIXTURE-01 YRC1000; DX100/DX200 не подтверждены |
 
 ## PR #1 — утверждённые решения
 
@@ -40,13 +40,13 @@ GN-01–GN-06 и дополнения: см. [GUI-NEXT.md](GUI-NEXT.md).
 | GUI-NEXT.A | Foundation & Workspace | PR #12 merged, CI PASS; ручная A+B приёмка |
 | GUI-NEXT.B | Ladder Rendering Engine | PR #13 merged, CI PASS; ручная приёмка |
 | GUI-NEXT.C | Engineering Workspace, включая STAB-01E | PR #14 merged, CI PASS; ручная C приёмка |
-| GUI-NEXT.D | Migration Acceptance и STAB-01F | PR #15–21; D.1/D.2 ACCEPTED; D.3 OPEN; D.4 NOT TESTED; D.5 BLOCKED |
+| GUI-NEXT.D | Migration Acceptance и STAB-01F | PR #15–23; D.1–D.4 ACCEPTED; D.5 одобрен CO-01–07, вступает в силу после CI/merge заключительного PR |
 
 Переход не закрывает предыдущие открытые матрицы WB/TB/NC/ES; они включаются в проверку паритета.
 
-GUI-NEXT.D-FIX.01 — PR #16, 0.16.0-rc.2. D-01–03 приняты на Build 47128760920 (34/34), D-04: 10/13 PASS, 3 FAIL. GN-DEF-01–07 согласованы. Исторические FAIL закрыты ED-01–09 (Build 47305286136); D-06 открыт, cutover блокируется.
+GUI-NEXT.D-FIX.01 — PR #16, 0.16.0-rc.2. D-01–03 приняты на Build 47128760920 (34/34), D-04: 10/13 PASS, 3 FAIL. GN-DEF-01–07 согласованы. Исторические FAIL закрыты ED-01–09 (Build 47305286136); D-06 впоследствии принят на YRC1000 (SF 7/7).
 
-HELP.01 — Engineering Help Center, PR #18–20 merged, функциональная и регрессионная приёмка ACCEPTED. SF-A05 повторно проверяет изменённые CNT/TMR. GUI-NEXT.D-FIX.02 — PR #21 merged, CI SUCCESS; ручная приёмка SF-A01–07 впереди.
+HELP.01 — Engineering Help Center, PR #18–20 merged, функциональная и регрессионная приёмка ACCEPTED. SF-A05 PASS. GUI-NEXT.D-FIX.02 — PR #21 merged, SF-A01–07 PASS, QA-02 PR #23 merged.
 
 ## Завершение GUI-NEXT.D — GD-01–09 утверждены
 
@@ -54,10 +54,10 @@ HELP.01 — Engineering Help Center, PR #18–20 merged, функциональ�
 |---|---|
 | D.1 Engineering Data | ACCEPTED (ED 9/9) |
 | D.2 Parity & Exports | ACCEPTED (D-05 8/8) |
-| D.3 Real CIOPRG | OPEN — SF-A01–07; YRC1000, остальные модели отдельно |
-| D.4 Stability & Performance | NOT TESTED |
-| D.5 Cutover | BLOCKED — после D.3/D.4 и закрытия блокеров |
+| D.3 Real CIOPRG | ACCEPTED — SF 7/7, YRC1000; остальные модели отдельно |
+| D.4 Stability & Performance | ACCEPTED — SP 9/9, численный baseline не предоставлен |
+| D.5 Cutover | OWNER APPROVED — CO-01–07; финальный CI и merge |
 | TRACE | Следующий функциональный этап после D.5 |
 | COMPARE / WORKSPACE / ANALYTICS/REPORT | Далее; расширенные аннотации SVG/HTML отложены |
 
-GUI-NEXT основной только после принятого cutover; Win32 временно Legacy, не удалять без отдельного решения. Публичный релиз по отдельному разрешению. Канонический журнал — [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md), открытые риски — [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+GUI-NEXT основной с момента merge cutover; Win32 временно Legacy, только критические исправления, не удалять без отдельного решения. Публичный релиз по отдельному разрешению. Канонический журнал — [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md), открытые риски — [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).

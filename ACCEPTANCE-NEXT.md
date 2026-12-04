@@ -1,6 +1,6 @@
 # GUI-NEXT.D + STAB-01F — единый журнал приёмки
 
-Актуальный кандидат NEXT: 0.17.0-preview.1, PR #21 merged (`2581fae1b44d`). Владелец фиксирует Build ID, SHA, ОС и дату. CI ≠ ручная приёмка. Исторические результаты сохранены ниже; при изменении семантики повторяются затронутые проверки.
+Принятый NEXT: 0.17.0-preview.1, Build 47344841308, CI merge candidate `67193738c93a`; PR #23 merged (`9fd5eaafcb1c`). Cutover одобрен CO-01–07; вступает в силу после CI и merge заключительного PR. Владелец фиксирует Build ID, SHA, ОС и дату. CI ≠ ручная приёмка. Исторические результаты сохранены ниже; при изменении семантики повторяются затронутые проверки.
 
 ## Порядок
 
@@ -17,11 +17,11 @@
 | D-01 | Workspace (A, TB, TH) | Открытие/закрытие/перечитывание, PART, resize, DPI 100/125/150%, меню, кириллица, светлая/тёмная темы, шесть палитр, восстановление настроек | ACCEPTED (10/10; целевая SF-регрессия) |
 | D-02 | Ladder (B, ZM) | Лента/Фокус, ветвления и каскады, NO/NC, OUT/SET/RST, GRP/BMOV/TMR/CNT, читаемость параметров, zoom 40–250%, scroll и hit test | ACCEPTED (12/12; целевая SF-регрессия) |
 | D-03 | Search (ES, C) | addr/read/write/op/text/name/note, точная строка и однозначный операнд, F3, history, XREF, фильтр и сортировка сигналов | ACCEPTED (12/12; целевая SF-регрессия) |
-| D-04 | Data (NC, STAB-01E) | Имена DAT/NAM, приоритеты, неверная кодировка, повреждённый sidecar, multiline, подтверждение привязки/удаления, отказ сохранения и внешний конфликт, неизменность LST | ACCEPTED (D.1 ED 9/9; проверить привязки notes после SF) |
+| D-04 | Data (NC, STAB-01E) | Имена DAT/NAM, приоритеты, неверная кодировка, повреждённый sidecar, multiline, подтверждение привязки/удаления, отказ сохранения и внешний конфликт, неизменность LST | ACCEPTED (D.1 ED 9/9; SF-A05 PASS для fixture) |
 | D-05 | Parity/exports | CSV соответствует фильтру таблицы; SVG самостоятельный; HTML офлайн; библиотека RU/EN (название и описание), --library, Ctrl+M/Ctrl+Shift+M, Alt+Left/Right, F7–F9, отказ перезаписи | ACCEPTED (8/8; целевая SF-регрессия экспорта) |
-| D-06 | STAB-01F real CIO | По каждому реальному файлу отчёт инвариантов и визуальная сверка с оригиналом, сверка количества/структуры сетей, непройденные инструкции и предупреждения разобраны | IN PROGRESS — PR #21 merged, SF-A01–07 pending |
-| D-07 | Stability/performance | 50 открытий/перечитываний, 100 переходов/смен тем, большой файл: время открытия, наблюдаемая плавность scroll, память до/после, отсутствие crash | NOT TESTED |
-| D-08 | Cutover | Все блокирующие дефекты закрыты, владелец подтверждает паритет, исходные данные не изменены | BLOCKED |
+| D-06 | STAB-01F real CIO | По каждому реальному файлу отчёт инвариантов и визуальная сверка с оригиналом, сверка количества/структуры сетей, непройденные инструкции и предупреждения разобраны | ACCEPTED — SF 7/7, CIO-FIXTURE-01 YRC1000 |
+| D-07 | Stability/performance | 50 открытий/перечитываний, 100 переходов/смен тем, большой файл: время открытия, наблюдаемая плавность scroll, память до/после, отсутствие crash | ACCEPTED — SP 9/9, raw metrics not supplied |
+| D-08 | Cutover | Все блокирующие дефекты закрыты, владелец подтверждает паритет, исходные данные не изменены | OWNER APPROVED — CO-01–07, CI/merge pending |
 
 Открытые WB/TB/NC/ES не объявляются PASS автоматически. Их функциональные требования сверяются в D; Win32-специфичные ресурсы и жизненный цикл не эквивалентны egui. Старые GPU и RDP исключены согласно GN-02.
 
@@ -70,7 +70,7 @@ D-01–03: 34/34 PASS на 47128760920; D-04: 10/13 PASS, FAIL 01/05/06 (жур�
 
 ## GUI-NEXT.D-FIX.02 — Stateful Blocks & Semantic Integrity
 
-GD-01–09 approved; D.1 ED-01–09 PASS, D.2 D-05.01–08 PASS on 47305286136. HELP.01 accepted (PR #18–20), HF-10 10/10 and HF-05 retest 5/5. PR #21 implements the CNT correction (CIO-DEF-01) and separate implicit flag effects (CIO-DEF-02); merged and CI PASS. D.3 remains open pending private-fixture and independent visual acceptance. The private YRC1000 fixture is not committed. Historical count 324/867 is not a valid golden count after CNT correction; expected source-derived logical network count is 323 (PART 1:23, PART 2:300), subject to local and original-editor verification. The old Boolean replay count alone cannot validate boundaries.
+GD-01–09 approved; D.1 ED-01–09 PASS, D.2 D-05.01–08 PASS on 47305286136. HELP.01 accepted (PR #18–20), HF-10 10/10 and HF-05 retest 5/5. PR #21 implements the CNT correction (CIO-DEF-01) and separate implicit flag effects (CIO-DEF-02); merged and CI PASS. Historical pre-acceptance state: D.3 was open; owner SF-A01–07 PASS now recorded below. The private YRC1000 fixture is not committed. Historical count 324/867 is not a valid golden count after CNT correction; expected source-derived logical network count is 323 (PART 1:23, PART 2:300), subject to local and original-editor verification. The old Boolean replay count alone cannot validate boundaries.
 
 SF-01–07: independent Count/Reset condition model, stateful completion Q, same-network following OUT, both input source references, shared geometry, independent raw-source boundary checks, nested and malformed synthetic regression cases.
 SF-08: model-specific arithmetic flag effects separate from explicit XREF, with source line, network, opcode and calculated/cleared classification; scan-start clearing and false execution condition documented, not an execution engine or reaching-definition solver. MOV only explicitly documented carry modeled; no universal controller claim.
@@ -98,20 +98,29 @@ GD-01–09 согласованы владельцем: дифференциал
 | D.1 / D-04 | Build 47305286136, ED-01–09 9/9; первоначальные D-04.01/.05/.06 закрыты | ACCEPTED, notes проверить после изменения сети |
 | D.2 / D-05 | Build 47305286136, D-05.01–08 8/8 | ACCEPTED, целевой повтор SVG/HTML |
 | HELP.01 | HF-01–10, HF-10.01–10.10, HF-05.01–05.05 PASS; PR #18–20 merged | ACCEPTED; SF-A05 повтор CNT/TMR |
-| D.3 / D-06 | CIO-FIXTURE-01 YRC1000: исторический автоматический отчёт 324/867 PASS, PAR-END не воспроизводится; независимый аудит выявил неверное разделение CNT | OPEN; SF-A01–07 |
-| D.4 / D-07 | 3,87 ms в историческом отчёте — один замер load/index/cache, не производительность GUI | NOT TESTED |
-| D.5 / D-08 | GD-06 согласован, но решение cutover ещё не вступило в силу | BLOCKED |
+| D.3 / D-06 | CIO-FIXTURE-01 YRC1000: исторический автоматический отчёт 324/867 PASS, PAR-END не воспроизводится; независимый аудит выявил неверное разделение CNT | ACCEPTED; SF 7/7 on 47344841308 |
+| D.4 / D-07 | 3,87 ms в историческом отчёте — один замер load/index/cache, не производительность GUI | ACCEPTED; SP 9/9 on 47344841308, raw metrics not supplied |
+| D.5 / D-08 | CO-01–07 согласованы владельцем | OWNER APPROVED; CI/merge pending |
 
 Подробные протоколы: [D.1](https://github.com/uzbatsu-beep/cioprg-ladder/pull/15#issuecomment-7408829527), [D.2](https://github.com/uzbatsu-beep/cioprg-ladder/pull/15#issuecomment-7408873897), [D.3](https://github.com/uzbatsu-beep/cioprg-ladder/pull/15#issuecomment-7409170663), [HELP](https://github.com/uzbatsu-beep/cioprg-ladder/pull/20#issuecomment-7408355067).
 
-PR #21, head `9c129e55ac7b`, merge `2581fae1b44d`: [CI PR 47320794689](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47320794689) и [CI push 47320786779](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47320786779) SUCCESS. По журналам PR: Windows Debug 103 PASS / 1 ignored, Release 103 PASS / 1 ignored; NEXT 33 PASS; все три smoke-отчёта имеют итог PASS, 0 warnings и 0 findings. Merge CI проверяется отдельно. CI не тестирует приватный fixture и реальное отображение. Не путать принятую ручную сборку 47305286136 с новым бинарником.
+PR #21, head `9c129e55ac7b`, merge `2581fae1b44d`: [CI PR 47320794689](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47320794689) и [CI push 47320786779](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47320786779) SUCCESS. По журналам PR: Windows Debug 103 PASS / 1 ignored, Release 103 PASS / 1 ignored; NEXT 33 PASS; все три smoke-отчёта имеют итог PASS, 0 warnings и 0 findings. Merge CI PR #21 и #23 подтверждены (47334150865 и 47356220153). CI не тестирует приватный fixture и реальное отображение. Не путать принятую ручную сборку 47305286136 с новым бинарником.
 
 **Обязательное уточнение SF-A05 / notes:** до открытия нового кандидата сохранить резервную копию sidecar .notes.tsv. Изменение границ и нумерации сетей может сделать старые привязки неподтверждёнными. Сравнить число bound/total до и после, проверить комментарии в PART 1 после CNT и в PART 2; не перепривязывать к другому логическому содержимому по одному номеру сети. Не считать потерю привязки допустимой без явного решения.
 
-**QA gate (QA-02):** новый положительный NEXT smoke требует exit 0, итог PASS, совпадающие ненулевые coverage/replay, ожидаемое число границ CNT/TMR без findings, нулевые warnings/findings, точные ссылки, корректную геометрию и отсутствие неоднозначного provenance/непривязанных notes на синтетических samples. Отдельный отрицательный сценарий CNT без Reset обязан вернуть exit 1, PAR-CNT и REVIEW REQUIRED. Изменение требует успешного CI; ручную SF-приёмку не заменяет.
+**QA gate (QA-02):** новый положительный NEXT smoke требует exit 0, итог PASS, совпадающие ненулевые coverage/replay, ожидаемое число границ CNT/TMR без findings, нулевые warnings/findings, точные ссылки, корректную геометрию и отсутствие неоднозначного provenance/непривязанных notes на синтетических samples. Отдельный отрицательный сценарий CNT без Reset обязан вернуть exit 1, PAR-CNT и REVIEW REQUIRED. CI PR #23 47344841308 и main 47356220153 SUCCESS; QA-02 CLOSED. Ручную SF-приёмку не заменяет.
 
 CIO-FIXTURE-01: исходник 867 инструкций; ожидаемые 323 сети (23+300) и 2 stateful boundaries без findings — пока эталон независимого аудита, а не новый результат Windows. Модель YRC1000 известна, оригинальный редактор и полная совместимость не подтверждены. Производственные файлы и идентифицирующие данные не публикуются.
 
 ### QA-02 — критерии технической приёмки
 
-Положительные `demo`, `timer`, `messages`: строгий gate, 3/3. Отрицательный синтетический CNT с одной входной цепью: exit 1, PAR-CNT, ненулевое число stateful findings, REVIEW REQUIRED. Не публиковать Preview при провале gate. QA-02 закрывается только после подтверждения нового workflow. Реальные файлы не помещаются в CI. Неоднозначные привязки и предупреждения реальных файлов по-прежнему рассматриваются отдельно в D.3.
+Положительные `demo`, `timer`, `messages`: строгий gate, 3/3. Отрицательный синтетический CNT с одной входной цепью: exit 1, PAR-CNT, ненулевое число stateful findings, REVIEW REQUIRED. Не публиковать Preview при провале gate. QA-02 CLOSED: PR #23 merged, положительные 3/3 PASS, отрицательный CNT отклонён с PAR-CNT/REVIEW REQUIRED. Реальные файлы не помещаются в CI. Неоднозначные привязки и предупреждения реальных файлов по-прежнему рассматриваются отдельно в D.3.
+
+## Итоговая приёмка и CO-01–07
+
+- D.3: [SF-A01–07 7/7 PASS](https://github.com/uzbatsu-beep/cioprg-ladder/pull/15#issuecomment-7415007547), Build 47344841308, YRC1000 CIO-FIXTURE-01. Замечаний нет. Владелец подтвердил критерии, включая сохранность комментариев. Полный новый STAB-01F, хеши и источник ручной сверки отдельно не предоставлены; не заявлять независимую верификацию редактором Yaskawa или измеренные значения. DX100/DX200 NOT TESTED.
+- D.4: [SP-01–09 9/9 PASS](https://github.com/uzbatsu-beep/cioprg-ladder/pull/15#issuecomment-7415316797), тот же Build. 50 аудитов, повторяемость, загрузка, целостность, 50 открытий/перечитываний GUI, 100 операций навигации, zoom/scroll, память и завершение процесса — результаты владельца. SUMMARY.txt, численные latency/memory и ОС не предоставлены; численный baseline не установлен.
+- QA-02: PR #23 merged, main CI [47356220153](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47356220153) SUCCESS.
+- D.5: [CO-01–07 утверждены](https://github.com/uzbatsu-beep/cioprg-ladder/pull/15#issuecomment-7415418274), дополнений нет. NEXT primary, Win32 временно Legacy; основной NEXT Preview; настройки/форматы/комментарии сохраняются; D закрывается в проверенном объёме; один PR, без публичного релиза; далее обсуждение TRACE.
+
+Финальный CT-09: оба Windows jobs, строгий smoke и проверка основного ZIP (SHA, BUILD.txt, состав, упакованные CLI check и NEXT audit), Legacy пакет доступен, publish skipped. D-08 считается завершённым при успешном CI и merge cutover владельцем. Исходный код приложения не изменяется; повтор всей SF/SP матрицы не требуется. Рекомендована короткая проверка запуска нового пакета на Windows. Отсутствующие контроллеры, общий orphan migration, исторические Legacy QA и численный baseline остаются открытыми за пределами принятого объёма. Не использовать для записи в контроллер.
