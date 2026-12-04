@@ -45,3 +45,18 @@ Repeat on Windows NEXT artifact built from the fix head. Do not infer visual acc
 | HF-10 | Existing H-01–H-07 plus all automated regression suites; original real-file PAR-END audit remains separate. |
 
 Status: manual QA pending. No public release or merge before review. The source evidence limitations above remain unchanged.
+
+### HF-05 follow-up — external URLs
+
+Manual acceptance of initial PR #19: HF-01–04 and HF-06–10 PASS; HF-05 FAIL. HF-10.01–10.10 PASS. Build 47285287541 CI completed successfully. Screenshots show internal links working and all external documentation links failing to open. eframe defaults are disabled and its links feature is not enabled. Windows NEXT now dispatches built-in HTTPS documentation URLs via ShellExecuteW (windows-sys 0.61.2 already present in Cargo.lock, now direct Windows-only dependency); no shell command interpolation, no runtime automatic fetching. Copy URL is available beside every external link; status reports OS dispatch, not remote site availability. Non-Windows launch is explicitly unsupported; copying remains available.
+
+Additional source: [DX100 Concurrent I/O, 155491-1CD Rev. 0, PDF](https://gab.wallawalla.edu/~ralph.stirling/classes/engr480/docs/Motoman/dx100_concurrent_io_155491-1CD.0.pdf), university-hosted copy, 388 pages indexed; no blanket semantics recertification. PDF not bundled. WTECH directory access remains unconfirmed.
+
+Targeted repeat acceptance on the updated build:
+- HF-05.01 internal article navigation (including Back/Forward).
+- HF-05.02 YRC1000 R12 and Concurrent I/O Overview open in default browser on Windows.
+- HF-05.03 DX100 Rev. 0 PDF and third-party links dispatch to default browser; distinguish browser launch from remote HTTP errors.
+- HF-05.04 Copy URL produces the exact HTTPS address; hover shows URL; dispatch error offers manual fallback.
+- HF-05.05 Offline Help and existing project remain usable; no automatic network access.
+
+HF-05 remains open pending repeat Windows manual acceptance and green CI for the new head. No merge.
