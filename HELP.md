@@ -17,13 +17,13 @@ H-03 context F1 (selected source, block parameter, contact, signal, focused sear
 H-04 synthetic examples, graphics, timing TMR/CNT/PLS/PLF, interactive AND/OR/AND-NOT; source copy.
 H-05 user guide, formats, export, CLI, keys, diagnostics, offline startup.
 H-06 regression of Ladder and source synchronization, comments, workspace settings, search, legacy CLI.
-Manual QA pending. GUI-NEXT D-04/06/08 remain open.
+HELP.01 manual QA accepted after PR #20 (see final acceptance below). D-04 accepted; D-06 and D-08 remain open.
 
 ## Additional source checks and parser correction
 
-Consulted HTML mirrors of [YRC1000](https://www.manualzz.com/doc/84663174/yaskawa-motoman-yrc1000-owner-s-manual), [DX200](https://manualzz.com/doc/84662547/yaskawa-motoman-dx200-concurrent-i-o-owner-s-manual), [DX100 Rev2](https://studylib.net/doc/27476996/dx100---concurrent-io-rev2). §§12.2.10–11 show direct PART 1 → PART 2 and one final END; §§12.2.12 agree on TMR time base and register format in the consulted editions. These are third-party text copies, not authenticated official PDFs. DX100 Rev2 contents stop at ROR before arithmetic flags; BMOV/CMP not listed in that edition, not proof of absence in every DX100 version. PAR-END correction allows the documented boundary only, still checks final END and unexpected boundaries, with three regressions; real 324-network file must be audited again. No actual controller test or blanket compatibility claim. Existing source labels for other parameters remain unverified in full.
+Consulted HTML mirrors of [YRC1000](https://www.manualzz.com/doc/84663174/yaskawa-motoman-yrc1000-owner-s-manual), [DX200](https://manualzz.com/doc/84662547/yaskawa-motoman-dx200-concurrent-i-o-owner-s-manual), [DX100 Rev2](https://studylib.net/doc/27476996/dx100---concurrent-io-rev2). §§12.2.10–11 show direct PART 1 → PART 2 and one final END; §§12.2.12 agree on TMR time base and register format in the consulted editions. These are third-party text copies, not authenticated official PDFs. DX100 Rev2 contents stop at ROR before arithmetic flags; BMOV/CMP not listed in that edition, not proof of absence in every DX100 version. PAR-END correction allows the documented boundary only, still checks final END and unexpected boundaries, with three regressions; the historical 324-network file was audited on Build 47305286136 with zero warnings; PAR-END not reproduced, and a distinct CNT boundary defect was found by independent source audit. No actual controller test or blanket compatibility claim. Existing source labels for other parameters remain unverified in full.
 
-Review: original examples use auxiliary relay addresses, AND-STR/OR-STR demonstrate composite conditions. CNT has a dedicated illustrative C/R/Q functional sketch (not exact pendant symbol), because generic renderer does not guarantee its two-input topology. Links to source copies appear in Help. Timing diagrams are discrete teaching sketches, not controller scan models.
+Review: original examples use auxiliary relay addresses, AND-STR/OR-STR demonstrate composite conditions. Before PR #21 CNT used a dedicated illustrative C/R/Q sketch; PR #21 replaces it with the shared renderer for distinct Count/Reset and completion Q. It is not an exact pendant symbol. Links to source copies appear in Help. Timing diagrams are discrete teaching sketches, not controller scan models.
 
 ## HELP.01.FIX — repeat acceptance
 
@@ -59,4 +59,4 @@ Targeted repeat acceptance on the updated build:
 - HF-05.04 Copy URL produces the exact HTTPS address; hover shows URL; dispatch error offers manual fallback.
 - HF-05.05 Offline Help and existing project remain usable; no automatic network access.
 
-HF-05 remains open pending repeat Windows manual acceptance and green CI for the new head. No merge.
+HF-05.01–05.05 PASS reported by owner, no remarks; PR #20 merged, CI 47303300236 and 47303237897 SUCCESS. HF-01–10 and HF-10.01–10.10 accepted. See [acceptance comment](https://github.com/uzbatsu-beep/cioprg-ladder/pull/20#issuecomment-7408355067). Exact manual retest artifact ID not supplied.

@@ -104,7 +104,7 @@ Run 47046829657 после merge PR #5: FAIL, export_protection, тестовы�
 ## STAB-01C — Source Provenance (PR #9)
 
 - SC-08: повторные контакты одного адреса, STR/AND/OR-NOT и катушка — собственные source-line и мнемоники.
-- SC-09: STR A / STR B / CNT / OUT — сохранённая ветвь A принадлежит выходу, B — CNT; roundtrip без дублирования; selftest обеих цепей.
+- SC-09 (исторический тест PR #9, заменён PR #21): STR A / STR B / CNT / OUT — A=Count, B=Reset, OUT от Q; одна сеть, точные исходные ссылки и replay обоих условий. Старое разделение на две сети признано дефектом.
 - SC-10: GRP source/destination указывают на GSTR/GOUT; TMR + OUT — разные строки.
 - SC-11: объединённые ветви, строгая проверка источника условия.
 - SC-12: незавершённый стек диагностируется как PAR-STACK.
@@ -189,4 +189,12 @@ HELP.01: tests for catalog coverage, exact/full-text search, context selection a
 
 HELP.01 source research: three parser tests cover documented PART 1→2 without intermediate END, missing final END including empty PART 2, and unexpected boundaries. No invented end_line, no suppression of final END. Repeat real audit before closing GN-DEF-04.
 
-HELP follow-up: synthetic examples use auxiliary relay addresses; CNT dedicated two-input sketch, cross-check sources accessible from Help. Validate visual appearance on Windows.
+HELP follow-up: synthetic examples use auxiliary relay addresses; CNT two-input sketch was used before PR #21; now shared renderer, cross-check sources accessible from Help. Validate visual appearance on Windows.
+
+## PR #21 — D-FIX.02, контроль качества
+
+- Ошибочные старые тесты CNT обновлены согласно двухвходовой модели, не отключены. Исправлен синтетический demo.lst: добавлен отсутствовавший Reset, эталон 15 сетей/42 инструкции (PART 1 10, PART 2 5); проверять нулевые warnings, roundtrip и границы. Не менять производственные LST.
+- Положительные и отрицательные тесты CNT, вложенные C/R, exact provenance, separate flag effects и независимый oracle с намеренно повреждённой моделью. Boolean replay не проверяет скан и не заменяет независимую проверку.
+- CI PR 47320794689: Debug 103 PASS / 1 ignored, Release 103 PASS / 1 ignored, NEXT 33 PASS; три отчёта smoke PASS, 0 warnings/findings. Старый ignored fixture не зачтён.
+- Текущий smoke не является строгим gate итогового статуса отчёта (см. QA-02). Перед D-08 проверить итог PASS, warnings, stateful findings, geometry/provenance и привязки notes.
+- Ручные результаты, GD и SF-A01–07 — только в [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md). D.4: повторяемые замеры автоматизировать, GUI lifecycle и визуальные свойства проверять вручную.
