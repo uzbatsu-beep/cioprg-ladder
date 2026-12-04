@@ -120,7 +120,7 @@ jobs:
         shell: pwsh
         run: |
           $exe = "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe"
-          # Positive samples must pass the full report, not merely produce one.
+          # Positive controls must pass all invariants, not merely produce a report.
           $auditDir = Join-Path $env:RUNNER_TEMP ("next-audit-" + [guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Path $auditDir | Out-Null
           $expectedBoundaries = @{ demo = 3; timer = 1; messages = 0 }
@@ -132,249 +132,15 @@ jobs:
             Write-Output $body
             if ($process.ExitCode -ne 0) { throw "NEXT positive audit failed: $sample (exit $($process.ExitCode))" }
             $required = @(
-              '(?m)^Automatic invariant status: PASS\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-,
-              '(?m)^Normalized instruction coverage: ([1-9][0-9]*)/\1; PASS\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-,
-              '(?m)^Boolean replay: ([1-9][0-9]*)/\1; PASS\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-,
-              ('(?m)^Stateful source boundaries: ' + $expectedBoundaries[$sample] + ' checked; 0 findings\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-),
-              '(?m)^Indexed uses: [0-9]+; invalid source references: 0\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-,
-              '(?m)^Address query parity failures: 0\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-,
-              '(?m)^Geometry: networks=[1-9][0-9]*, primitives=[1-9][0-9]*, invalid=0, ambiguous provenance=0\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-,
-              '(?m)^Warnings: 0; structural/data findings: 0\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-,
-              '(?m)^Names: [0-9]+; network notes bound: ([0-9]+)/\1; total notes: [0-9]+\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-
+              '(?m)^Automatic invariant status: PASS\r?$',
+              '(?m)^Normalized instruction coverage: ([1-9][0-9]*)/\1; PASS\r?$',
+              '(?m)^Boolean replay: ([1-9][0-9]*)/\1; PASS\r?$',
+              ('(?m)^Stateful source boundaries: ' + $expectedBoundaries[$sample] + ' checked; 0 findings\r?$'),
+              '(?m)^Indexed uses: [0-9]+; invalid source references: 0\r?$',
+              '(?m)^Address query parity failures: 0\r?$',
+              '(?m)^Geometry: networks=[1-9][0-9]*, primitives=[1-9][0-9]*, invalid=0, ambiguous provenance=0\r?$',
+              '(?m)^Warnings: 0; structural/data findings: 0\r?$',
+              '(?m)^Names: [0-9]+; network notes bound: ([0-9]+)/\1; total notes: [0-9]+\r?$'
             )
             foreach ($pattern in $required) {
               if ($body -cnotmatch $pattern) { throw "NEXT positive audit failed: $sample; missing required pattern $pattern" }
@@ -383,7 +149,6 @@ jobs:
           }
 
           # Negative control: a valid rung plus CNT without its reset input.
-          # The valid rung ensures failure is not just the empty-document check.
           $badInput = Join-Path $auditDir "invalid-counter.lst"
           $badReport = Join-Path $auditDir "invalid-counter.txt"
           @'
@@ -402,61 +167,9 @@ jobs:
           $body = Get-Content -LiteralPath $badReport -Raw -Encoding utf8
           Write-Output $body
           if ($process.ExitCode -ne 1 -or
-              $body -cnotmatch '(?m)^Automatic invariant status: REVIEW REQUIRED\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
- -or
+              $body -cnotmatch '(?m)^Automatic invariant status: REVIEW REQUIRED\r?$' -or
               $body -cnotmatch '(?m)^WARNING: [^\r\n]*PAR-CNT' -or
-              $body -cnotmatch '(?m)^Stateful source boundaries: 1 checked; [1-9][0-9]* findings\r?
-      - name: NEXT package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
-          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md next-package/
-          Copy-Item gui-next/Cargo.lock next-package/
-          Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
-          "version=0.17.0-preview.1" | Set-Content next-package/BUILD.txt
-          "sha=$env:GITHUB_SHA" | Add-Content next-package/BUILD.txt
-          "run=$env:GITHUB_RUN_ID" | Add-Content next-package/BUILD.txt
-          rustc --version | Add-Content next-package/BUILD.txt
-          $zip = "ladder-next-0.17.0-preview.1-windows-x64.zip"
-          Compress-Archive -Path next-package/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n", [Text.Encoding]::ASCII)
-      - name: Upload NEXT Preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
-          path: |
-            ladder-next-0.17.0-preview.1-windows-x64.zip
-            ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
-) {
+              $body -cnotmatch '(?m)^Stateful source boundaries: 1 checked; [1-9][0-9]* findings\r?$') {
             throw "NEXT negative audit did not reject malformed CNT as expected (exit $($process.ExitCode))"
           }
           Write-Output "QA-02: positive samples PASS; negative CNT control rejected as expected."
