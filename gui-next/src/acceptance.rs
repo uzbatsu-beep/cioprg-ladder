@@ -30,7 +30,7 @@ fn inspect_document(doc:&Document,load_ms:f64)->Report{
     let _=writeln!(text,"\nNormalized instruction coverage: {}/{}; {}",rt.actual,rt.expected,if rt.ok(){"PASS"}else{"FAIL"});
     if !rt.ok(){issues.push("normalized instruction sequence differs".to_owned());}
     if p.rung_count()==0{issues.push("no ladder networks".into());}
-    let expected=p.rungs().filter(|r|r.cond.is_some()).count().saturating_mul(32);
+    let expected=p.rungs().map(|r|r.conditions().count()).sum::<usize>().saturating_mul(32);
     match selftest::run(p,32){
         Ok(n)=>{
             let _=writeln!(text,"Boolean replay: {n}/{expected}; {}",if n==expected&&n>0{"PASS"}else if expected==0{"NOT APPLICABLE"}else{"FAIL"});
@@ -38,6 +38,11 @@ fn inspect_document(doc:&Document,load_ms:f64)->Report{
         }
         Err(e)=>{issues.push(format!("boolean replay failed: {} finding(s)",e.len()));for msg in e{let _=writeln!(text,"  {msg}");}}
     }
+    let boundary=check::stateful_boundaries(p);
+    let _=writeln!(text,"Stateful source boundaries: {} checked; {} findings",boundary.checked,boundary.findings.len());
+    issues.extend(boundary.findings);
+    let effects=cioprg_ladder::signals::implicit_arithmetic_writes(p);
+    let _=writeln!(text,"YRC1000 arithmetic flag effects: {} (separate from explicit XREF; model-specific)",effects.len());
     let mut lines=BTreeMap::new();
     let mut global=0;
     for (section,sec) in p.sections.iter().enumerate(){
