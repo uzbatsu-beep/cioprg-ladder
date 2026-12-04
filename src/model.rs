@@ -235,6 +235,20 @@ impl Instr {
     }
 }
 
+/// Independent reset input of a CNT (the first condition is Count).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CounterReset {
+    pub condition: Expr,
+    pub instructions: Vec<Instr>,
+}
+
+/// A stateful completion output, not a direct Boolean pass-through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatefulResult {
+    TimerElapsed,
+    CounterZero,
+}
+
 /// One ladder rung: a condition plus the instruction it drives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rung {
@@ -247,6 +261,7 @@ pub struct Rung {
     /// Original instructions of the condition, including a restored STR branch.
     /// Kept separate from instrs to preserve the original listing order.
     pub condition_instrs: Vec<Instr>,
+    pub counter_reset: Option<CounterReset>,
     pub out: Out,
     /// Дополнительные выходные инструкции той же цепи: `TMR M021,20` + `OUT #40065`
     /// рисуются подряд после общего условия (каскад выходов).
@@ -258,6 +273,25 @@ pub struct Rung {
 }
 
 impl Rung {
+    /// The two independent CNT inputs are never joined as Boolean OR/AND.
+    pub fn conditions(&self) -> impl Iterator<Item = (&Expr, &[Instr])> {
+        self.cond.iter().map(|c| (c, self.condition_instrs.as_slice()))
+            .chain(self.counter_reset.iter().map(|r| (&r.condition, r.instructions.as_slice())))
+    }
+
+    pub fn all_condition_instrs(&self) -> impl Iterator<Item = &Instr> {
+        self.condition_instrs.iter().chain(self.counter_reset.iter().flat_map(|r| r.instructions.iter()))
+    }
+
+    /// The output(s) following a timer/counter consume its completion state.
+    pub fn stateful_result(&self) -> Option<StatefulResult> {
+        match self.out.op() {
+            "TMR" => Some(StatefulResult::TimerElapsed),
+            "CNT" => Some(StatefulResult::CounterZero),
+            _ => None,
+        }
+    }
+
     /// Все выходные инструкции цепи: основной выход и каскад за ним.
     pub fn outputs(&self) -> impl Iterator<Item = &Out> {
         std::iter::once(&self.out).chain(self.extra.iter())
