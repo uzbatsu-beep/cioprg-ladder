@@ -120,14 +120,59 @@ jobs:
         shell: pwsh
         run: |
           $exe = "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe"
+          # Positive controls must pass all invariants, not merely produce a report.
+          $auditDir = Join-Path $env:RUNNER_TEMP ("next-audit-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $auditDir | Out-Null
+          $expectedBoundaries = @{ demo = 3; timer = 1; messages = 0 }
           foreach ($sample in @("demo","timer","messages")) {
-            $report = Join-Path $env:RUNNER_TEMP ("next-" + $sample + ".txt")
+            $report = Join-Path $auditDir ("next-" + $sample + ".txt")
             $process = Start-Process -FilePath $exe -ArgumentList @("--audit", ('"' + (Join-Path $pwd ("samples/" + $sample + ".lst")) + '"'), ('"' + $report + '"')) -Wait -PassThru
-            if ($process.ExitCode -eq 2 -or -not (Test-Path $report)) { throw "NEXT audit could not produce $sample report" }
-            $body = Get-Content -Raw -Encoding utf8 $report
+            if (-not (Test-Path -LiteralPath $report -PathType Leaf)) { throw "NEXT audit did not produce $sample report (exit $($process.ExitCode))" }
+            $body = Get-Content -LiteralPath $report -Raw -Encoding utf8
             Write-Output $body
-            if ($body -notmatch 'invalid source references: 0' -or $body -notmatch 'Address query parity failures: 0' -or $body -notmatch 'invalid=0') { throw "NEXT structural audit failure: $sample" }
+            if ($process.ExitCode -ne 0) { throw "NEXT positive audit failed: $sample (exit $($process.ExitCode))" }
+            $required = @(
+              '(?m)^Automatic invariant status: PASS\r?$',
+              '(?m)^Normalized instruction coverage: ([1-9][0-9]*)/\1; PASS\r?$',
+              '(?m)^Boolean replay: ([1-9][0-9]*)/\1; PASS\r?$',
+              ('(?m)^Stateful source boundaries: ' + $expectedBoundaries[$sample] + ' checked; 0 findings\r?$'),
+              '(?m)^Indexed uses: [0-9]+; invalid source references: 0\r?$',
+              '(?m)^Address query parity failures: 0\r?$',
+              '(?m)^Geometry: networks=[1-9][0-9]*, primitives=[1-9][0-9]*, invalid=0, ambiguous provenance=0\r?$',
+              '(?m)^Warnings: 0; structural/data findings: 0\r?$',
+              '(?m)^Names: [0-9]+; network notes bound: ([0-9]+)/\1; total notes: [0-9]+\r?$'
+            )
+            foreach ($pattern in $required) {
+              if ($body -cnotmatch $pattern) { throw "NEXT positive audit failed: $sample; missing required pattern $pattern" }
+            }
+            if ($body -cmatch '(?m)^(FAIL|WARNING):') { throw "NEXT positive audit contains unexpected diagnostics: $sample" }
           }
+
+          # Negative control: a valid rung plus CNT without its reset input.
+          $badInput = Join-Path $auditDir "invalid-counter.lst"
+          $badReport = Join-Path $auditDir "invalid-counter.txt"
+          @'
+          /CIOPRG YAS
+          //NAME QA02
+          PART 1
+          STR #10010
+          OUT #10020
+          STR #10011
+          CNT M001,3
+          OUT #10021
+          END
+          '@ | Set-Content -LiteralPath $badInput -Encoding utf8
+          $process = Start-Process -FilePath $exe -ArgumentList @("--audit", ('"' + $badInput + '"'), ('"' + $badReport + '"')) -Wait -PassThru
+          if (-not (Test-Path -LiteralPath $badReport -PathType Leaf)) { throw "NEXT negative audit produced no report (exit $($process.ExitCode))" }
+          $body = Get-Content -LiteralPath $badReport -Raw -Encoding utf8
+          Write-Output $body
+          if ($process.ExitCode -ne 1 -or
+              $body -cnotmatch '(?m)^Automatic invariant status: REVIEW REQUIRED\r?$' -or
+              $body -cnotmatch '(?m)^WARNING: [^\r\n]*PAR-CNT' -or
+              $body -cnotmatch '(?m)^Stateful source boundaries: 1 checked; [1-9][0-9]* findings\r?$') {
+            throw "NEXT negative audit did not reject malformed CNT as expected (exit $($process.ExitCode))"
+          }
+          Write-Output "QA-02: positive samples PASS; negative CNT control rejected as expected."
       - name: NEXT package
         shell: pwsh
         run: |
