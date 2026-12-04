@@ -1,3 +1,8 @@
+## Release preparation — 0.17.0-preview.1
+
+- Публичный NEXT pre-release: отдельное ручное разрешение publish_next_release, оба Windows jobs обязательны, точный SHA, первичный архив и контроль хеша. Legacy publish не запускается автоматически. Публикация подтверждается только после появления тега и assets в Releases.
+- [Release notes](RELEASE-NOTES-0.17.0-preview.1.md).
+
 ## Unreleased — GUI-NEXT.D-CUTOVER (CO-01–07)
 
 - GUI-NEXT основной после CI/merge, Win32 временный Legacy; основной Windows NEXT Preview содержит CLI и актуальную документацию, проверяется содержимое ZIP и извлечённые бинарники. Старый пакет сохранён.

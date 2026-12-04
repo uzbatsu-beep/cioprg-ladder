@@ -8,6 +8,10 @@ on:
         description: "Публикация v0.15.9 только по отдельному запросу владельца"
         type: boolean
         default: false
+      publish_next_release:
+        description: "Публичный NEXT pre-release 0.17.0-preview.1"
+        type: boolean
+        default: false
       accepted_sha:
         description: "Полный SHA принятого main"
         type: string
@@ -72,7 +76,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' && inputs.accepted_sha == github.sha
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && !inputs.publish_next_release && github.ref == 'refs/heads/main' && inputs.accepted_sha == github.sha
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -232,3 +236,55 @@ jobs:
             ladder-next-0.17.0-preview.1-windows-x64.zip.sha256
           if-no-files-found: error
           retention-days: 30
+
+  publish-next:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_next_release && !inputs.publish_release && github.ref == 'refs/heads/main' && inputs.accepted_sha == github.sha
+    needs: [windows, gui-next]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-next-0.17.0-preview.1
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify accepted main and unused tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'version = "0.17.0-preview.1"' gui-next/Cargo.toml
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          existing="$(git ls-remote --tags origin refs/tags/0.17.0-preview.1)"
+          test -z "$existing" || { echo "Release tag already exists; refusing replacement"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-NEXT-Preview-0.17.0-preview.1-${{ github.sha }}
+          path: release-next
+      - name: Verify primary archive and publish public pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="ladder-next-0.17.0-preview.1-windows-x64.zip"
+          cd release-next
+          sha256sum -c "$zip.sha256"
+          unzip -p "$zip" BUILD.txt | tr -d '\r' > /tmp/next-build.txt
+          grep -Fx 'version=0.17.0-preview.1' /tmp/next-build.txt
+          grep -Fx 'role=primary' /tmp/next-build.txt
+          grep -Fx "sha=$GITHUB_SHA" /tmp/next-build.txt
+          grep -Fx "run=$GITHUB_RUN_ID" /tmp/next-build.txt
+          grep -Fx 'target=x86_64-pc-windows-msvc' /tmp/next-build.txt
+          unzip -Z1 "$zip" | grep -Fx ladder-next.exe
+          unzip -Z1 "$zip" | grep -Fx ladder.exe
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          existing="$(git ls-remote --tags origin refs/tags/0.17.0-preview.1)"
+          test -z "$existing" || { echo "Release tag already exists; refusing replacement"; exit 1; }
+          gh release create 0.17.0-preview.1 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "cioprg-ladder 0.17.0-preview.1 — Engineering Workspace" \
+            --prerelease --latest=false \
+            --notes-file "$GITHUB_WORKSPACE/RELEASE-NOTES-0.17.0-preview.1.md" \
+            "$zip" "$zip.sha256"

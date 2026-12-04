@@ -39,4 +39,13 @@ flowchart TD
 
 Основной пакет NEXT 0.17.0-preview.1 включает ladder-next.exe и ladder.exe, BUILD.txt с role=primary, core_version, target, SHA, run и rustc. Дополнительный Legacy ZIP сохраняет существующее имя/состав, role=legacy и прежний механизм публикации. Проверка первичного ZIP: SHA256, состав, BUILD.txt, запуск упакованного CLI check и NEXT --audit на demo.lst; только после PASS загрузка артефакта. Версии и имена бинарников не меняются, идентифицировать по SHA и run.
 
-Приёмка SF/SP: Build 47344841308; CI main после QA-02: 47356220153. При cutover меняется упаковка, не исполняемый функционал. Публичная публикация NEXT не предусмотрена данным PR; существующий ручной Legacy publish не запускать без отдельного разрешения. Не путать Preview и Release.
+Приёмка SF/SP: Build 47344841308; CI main после QA-02: 47356220153. При cutover меняется упаковка, не исполняемый функционал. Публичная публикация NEXT выполняется отдельным явным запуском publish_next_release; существующий ручной Legacy publish не запускать без отдельного разрешения. Не путать Preview и Release.
+
+## Публичный NEXT pre-release 0.17.0-preview.1
+
+1. После принятия release PR проверить SUCCESS CI на main и полный SHA текущего main.
+2. Actions → Windows Preview → Run workflow, ветка main. Включить **publish_next_release**, оставить **publish_release=false** (Legacy), указать полный принятый SHA в accepted_sha. При обоих флагах true публикация не выполняется.
+3. Повторяются оба Windows jobs, QA-02, проверка основного ZIP. publish-next запускается только после их успеха. Скачивается именно основной артефакт этого run; повторно проверяются SHA256, BUILD.txt, состав и точный main. Существующий тег не заменяется.
+4. В Releases проверить публичный pre-release `0.17.0-preview.1`, основной ZIP и .sha256, привязку тега к принятому SHA. Legacy ZIP остаётся дополнительным Actions artifact. Публикация не выставляет Latest и не утверждает стабильность всех контроллеров.
+
+Никакой публикации при обычном push/PR. Не запускать старый флаг publish_release для NEXT.
