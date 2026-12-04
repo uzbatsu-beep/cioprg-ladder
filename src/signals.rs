@@ -611,3 +611,49 @@ mod tests {
         assert_eq!(t.writes(), 1, "TMR пишет текущее значение");
     }
 }
+
+/// YRC1000 Concurrent I/O §§12.1, 12.2.17–24, 12.2.29–32, 12.2.34, 12.3.
+/// These are effects, not explicit operands. A flag-influencing instruction
+/// clears its flags if the execution condition is false; scan start clears
+/// all three flags. This table is not a runtime or a reaching-definition solver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlagEffect { Calculated, Cleared }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImplicitFlagWrite {
+    pub addr: &'static str,
+    pub line: usize,
+    pub rung: usize,
+    pub section: usize,
+    pub op: String,
+    pub effect: FlagEffect,
+}
+
+pub fn yrc1000_flag_effects(op: &str) -> &'static [(&'static str, FlagEffect)] {
+    use FlagEffect::{Calculated as C, Cleared as Z};
+    match op {
+        "ADD" | "SUB" | "CMP" => &[("#51400", C), ("#51401", C), ("#51402", Z)],
+        "MUL" => &[("#51400", Z), ("#51401", Z), ("#51402", Z)],
+        "DIV" | "MOD" => &[("#51400", Z), ("#51401", Z), ("#51402", C)],
+        "BIN" | "BCD" => &[("#51400", C), ("#51401", Z), ("#51402", C)],
+        "SHL" | "SHR" | "ROL" | "ROR" => &[("#51400", C), ("#51401", Z), ("#51402", Z)],
+        // §12.2.24 explicitly describes carry; do not infer additional MOV
+        // writes from silence about unused flags.
+        "MOV" => &[("#51400", C)],
+        _ => &[],
+    }
+}
+
+/// Keep explicit XREF stable; consumers of semantic dependencies must opt
+/// into the model-specific effect list. Preserve source order and provenance.
+pub fn implicit_arithmetic_writes(p: &crate::model::Program) -> Vec<ImplicitFlagWrite> {
+    let mut writes=Vec::new();
+    for (n,rung) in p.rungs().enumerate() {
+        for ins in &rung.instrs {
+            for &(addr,effect) in yrc1000_flag_effects(&ins.op) {
+                writes.push(ImplicitFlagWrite{addr,line:ins.line,rung:n+1,section:rung.section,op:ins.op.clone(),effect});
+            }
+        }
+    }
+    writes
+}
