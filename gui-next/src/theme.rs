@@ -89,10 +89,31 @@ pub fn apply(ctx: &egui::Context, settings: Settings) {
         ] { style.text_styles.insert(kind, FontId::new(size,family)); }
     });
 }
+pub fn toolbar(ui:&mut egui::Ui,s:Settings,kind:&str,active:bool)->egui::Response{
+    let (r,response)=ui.allocate_exact_size(egui::vec2(24.0,24.0),egui::Sense::click());
+    let c=colors(s);let p=ui.painter();let center=r.center();
+    let fg=color(if active{c.accent}else{c.text});
+    let fill=color(if active{c.selection}else if response.hovered(){c.hover}else{c.panel});
+    p.rect_filled(r,3.0,fill);p.rect_stroke(r,3.0,Stroke::new(1.0,color(c.line)),egui::StrokeKind::Inside);
+    let q=|x:f32,y:f32|center+egui::vec2(x,y);
+    let st=Stroke::new(1.4,fg);
+    let line=|a,b|{p.line_segment([a,b],st);};
+    match kind{
+        "palette"=>{p.circle_filled(center,4.5,color(c.accent));}
+        "sun"=>{p.circle_stroke(center,4.0,st);for i in 0..8{let a=i as f32*std::f32::consts::FRAC_PI_4;line(q(a.cos()*6.0,a.sin()*6.0),q(a.cos()*8.0,a.sin()*8.0));}}
+        "moon"=>{p.add(egui::Shape::line(vec![q(2.0,-7.0),q(-4.0,-5.0),q(-7.0,0.0),q(-4.0,5.0),q(1.0,7.0),q(6.0,4.0),q(0.0,3.0),q(-1.0,-2.0),q(2.0,-7.0)],st));}
+        "book"=>{for sign in [-1.0,1.0]{p.add(egui::Shape::line(vec![q(0.0,-5.0),q(sign*7.0,-7.0),q(sign*7.0,5.0),q(0.0,7.0),q(0.0,-5.0)],st));}}
+        _=>{
+            p.rect_stroke(egui::Rect::from_min_max(q(-8.0,-6.0),q(8.0,6.0)),1.0,st,egui::StrokeKind::Inside);
+            match kind{"left"=>line(q(-3.0,-6.0),q(-3.0,6.0)),"right"=>line(q(3.0,-6.0),q(3.0,6.0)),"bottom"=>line(q(-8.0,2.0),q(8.0,2.0)),_=>line(q(1.0,-6.0),q(1.0,6.0))}
+        }
+    }
+    response
+}
 pub fn palette_button(ui: &mut egui::Ui, settings: &mut Settings) -> bool {
     let before = *settings;
-    let accent = color(colors(*settings).accent);
-    ui.menu_button(egui::RichText::new("●").color(accent).size(17.0), |ui| {
+    let response=toolbar(ui,*settings,"palette",false).on_hover_text("Акцентный цвет");
+    egui::Popup::menu(&response).show(|ui| {
         ui.horizontal(|ui| {
             for palette in Palette::ALL {
                 let c = color(Colors::new(settings.mode == Mode::Dark, palette).accent);
@@ -105,7 +126,7 @@ pub fn palette_button(ui: &mut egui::Ui, settings: &mut Settings) -> bool {
                 }
             }
         });
-    }).response.on_hover_text("Акцентный цвет");
+    });
     *settings != before
 }
 #[cfg(test)]

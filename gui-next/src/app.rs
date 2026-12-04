@@ -13,8 +13,8 @@ pub struct App {
     tab:Tab,
     settings:Settings,
     error:Option<String>,
-    show_bottom:bool,
-    show_inspector:bool,
+    workspace:crate::workspace::Options,
+    saved_workspace:crate::workspace::Options,
     show_library:bool,
     ladder:crate::ladder::View,
     library_only:bool,
@@ -23,10 +23,12 @@ pub struct App {
 impl App{
     pub fn new(cc:&eframe::CreationContext<'_>, initial:Option<PathBuf>,library:bool)->Self{
         let(settings,error)=theme::load();
+        let(workspace,workspace_error)=crate::workspace::Options::load();
+        let error=error.or(workspace_error);
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx,settings);
         let mut app=Self{document:None,selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
-            tab:Tab::Mnemonics,settings,error,show_bottom:true,show_inspector:true,show_library:library,library_only:library,ladder:crate::ladder::View::default(),editor:None,history:History::default(),signal:None,hit_pos:None,signal_filter:String::new(),signal_sort:0,signal_kind:0,library_english:false,library_query:String::new(),focus_search:false};
+            tab:Tab::Signals,settings,error,workspace,saved_workspace:workspace,show_library:library,library_only:library,ladder:crate::ladder::View::default(),editor:None,history:History::default(),signal:None,hit_pos:None,signal_filter:String::new(),signal_sort:0,signal_kind:0,library_english:false,library_query:String::new(),focus_search:false};
         if let Some(path)=initial {app.open(path);}
         app
     }
@@ -41,7 +43,7 @@ impl App{
                 self.filter.clear();
                 self.query.clear();
                 self.hits.clear();
-                self.tab=Tab::Mnemonics;self.history=History::default();self.signal=None;self.hit_pos=None;self.signal_filter.clear();self.record();
+                self.tab=Tab::Signals;self.history=History::default();self.signal=None;self.hit_pos=None;self.signal_filter.clear();self.record();
             }
             Err(e)=>self.error=Some(format!("Не удалось открыть {}: {e}",path.display())),
         }
@@ -59,7 +61,7 @@ impl App{
     }
     fn find(&mut self){
         self.hits=self.document.as_ref().map_or_else(Vec::new,|doc|doc.search(&self.query));
-        self.tab=Tab::Search;self.show_bottom=true;self.hit_pos=None;
+        self.tab=Tab::Search;self.workspace.bottom=true;self.hit_pos=None;
         if !self.hits.is_empty(){self.step_hit(true);}
     }
     fn record(&mut self){
@@ -95,7 +97,7 @@ impl App{
         match action{
             Action::Jump(key,line)=>{self.jump(key,Some(line));self.record();}
             Action::SearchHit(i)=>self.select_hit(i),
-            Action::SelectSignal(addr)=>{self.signal=Some(addr);self.show_inspector=true;}
+            Action::SelectSignal(addr)=>{self.signal=Some(addr);self.workspace.inspector=true;}
             Action::Search(query)=>{self.query=query;self.find();}
             Action::Edit(target)=>if self.editor.is_none(){if let Some(doc)=&self.document{self.editor=Some(Editor::new(doc,target));}},
         }
@@ -149,7 +151,7 @@ impl App{
                 if ui.add_enabled(self.editor.is_none(),egui::Button::new("Выход")).clicked(){ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);}
             });
             ui.menu_button("Поиск",|ui|{
-                if ui.button("Найти  Ctrl+F").clicked(){self.tab=Tab::Search;self.show_bottom=true;self.focus_search=true;ui.close();}
+                if ui.button("Найти  Ctrl+F").clicked(){self.tab=Tab::Search;self.workspace.bottom=true;self.focus_search=true;ui.close();}
                 if ui.add_enabled(!self.hits.is_empty(),egui::Button::new("Следующее  F3")).clicked(){self.step_hit(true);ui.close();}
                 if ui.add_enabled(!self.hits.is_empty(),egui::Button::new("Предыдущее  Shift+F3")).clicked(){self.step_hit(false);ui.close();}
             });
@@ -160,22 +162,31 @@ impl App{
                 if ui.button("Мельче").clicked(){self.ladder.zoom_by(-0.15);ui.close();}
                 if ui.button("Масштаб 100%").clicked(){self.ladder.zoom_reset();ui.close();}
                 ui.separator();
-                ui.checkbox(&mut self.show_inspector,"Инспектор");
-                ui.checkbox(&mut self.show_bottom,"Нижняя панель");
+                ui.checkbox(&mut self.workspace.navigator,"Навигатор");
+                ui.checkbox(&mut self.workspace.inspector,"Инспектор");
+                ui.checkbox(&mut self.workspace.source,"Исходный код");
+                ui.separator();
+                ui.checkbox(&mut self.workspace.names,"Имена сигналов");
+                ui.checkbox(&mut self.workspace.signal_notes,"Сигнальные комментарии");
+                ui.checkbox(&mut self.workspace.network_notes,"Сетевые комментарии");
+                ui.checkbox(&mut self.workspace.bottom,"Нижняя панель");
             });
             ui.menu_button("Справка",|ui|{
                 if ui.button("Библиотека инструкций").clicked(){self.show_library=true;ui.close();}
-                ui.small("GUI-NEXT.D · 0.16.0-rc.1");
+                ui.small("GUI-NEXT.D · 0.16.0-rc.2");
             });
             ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-                if ui.button("▤").on_hover_text("Библиотека инструкций (F1)").clicked(){self.show_library=true;}
-                let icon=if self.settings.mode==Mode::Dark{"☀"}else{"☾"};
-                if ui.button(icon).on_hover_text("Светлая / тёмная тема").clicked(){
+                if theme::toolbar(ui,self.settings,"book",false).on_hover_text("Библиотека инструкций (F1)").clicked(){self.show_library=true;}
+                let icon=if self.settings.mode==Mode::Dark{"sun"}else{"moon"};
+                if theme::toolbar(ui,self.settings,icon,false).on_hover_text("Светлая / тёмная тема").clicked(){
                     self.settings.mode=if self.settings.mode==Mode::Dark{Mode::Light}else{Mode::Dark};
                 }
                 theme::palette_button(ui,&mut self.settings);
+                for (key,label,state) in [("source","Исходный код",&mut self.workspace.source),("right","Инспектор",&mut self.workspace.inspector),("bottom","Нижняя панель",&mut self.workspace.bottom),("left","Навигатор",&mut self.workspace.navigator)]{
+                    if theme::toolbar(ui,self.settings,key,*state).on_hover_text(label).clicked(){*state=!*state;}
+                }
                 if let Some(doc)=&self.document{
-                    ui.label(format!("{} · {} сетей · {} инструкций",doc.file_name(),doc.program.rung_count(),doc.program.instr_count()));
+                    ui.label(format!("{} · {} сетей · {} инструкций",doc.file_name(),doc.program.rung_count(),doc.program.instr_count())).on_hover_text(engineering::name_summary(&doc.names));
                 }
             });
         });
@@ -193,9 +204,10 @@ impl eframe::App for App{
         if ctx.input(|i|i.key_pressed(Key::F5)){self.reload();}
         if ctx.input(|i|i.key_pressed(Key::F1)){self.show_library=true;}
         if self.editor.is_none(){
-            if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::F)){self.tab=Tab::Search;self.show_bottom=true;self.focus_search=true;}
+            if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::F)){self.tab=Tab::Search;self.workspace.bottom=true;self.focus_search=true;}
             if ctx.input(|i|i.key_pressed(Key::F3)){self.step_hit(!ctx.input(|i|i.modifiers.shift));}
-            for (key,tab) in [(Key::F7,Tab::Mnemonics),(Key::F8,Tab::Signals),(Key::F9,Tab::Search)]{if ctx.input(|i|i.key_pressed(key)){self.tab=tab;self.show_bottom=true;}}
+            if ctx.input(|i|i.key_pressed(Key::F7)){self.workspace.source=true;}
+            for (key,tab) in [(Key::F8,Tab::Signals),(Key::F9,Tab::Search)]{if ctx.input(|i|i.key_pressed(key)){self.tab=tab;self.workspace.bottom=true;}}
             if ctx.input(|i|i.modifiers.alt&&i.key_pressed(Key::ArrowLeft)){self.history_step(false);}
             if ctx.input(|i|i.modifiers.alt&&i.key_pressed(Key::ArrowRight)){self.history_step(true);}
             if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::Plus)){self.ladder.zoom_by(0.15);}
@@ -210,14 +222,14 @@ impl eframe::App for App{
         egui::Panel::top("top").show(ui,|ui| self.top(ui));
         egui::Panel::bottom("status").show(ui,|ui|{
             ui.horizontal(|ui|{
-                ui.small("Offline · GUI-NEXT.D · UTF-8");
+                ui.small("Offline · GUI-NEXT.D-FIX.01 · UTF-8");
                 if let Some(error)=&self.error{
                     ui.colored_label(egui::Color32::from_rgb(210,78,70),error);
                     if ui.small_button("×").clicked(){self.error=None;}
                 }
             });
         });
-        egui::Panel::left("navigator").default_size(235.0).size_range(150.0..=420.0).resizable(true).show(ui,|ui|{
+        if self.workspace.navigator{egui::Panel::left("navigator").default_size(235.0).size_range(150.0..=420.0).resizable(true).show(ui,|ui|{
             ui.strong("НАВИГАТОР");
             ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Фильтр сетей…").desired_width(f32::INFINITY));
             if let Some(doc)=&self.document{
@@ -225,18 +237,19 @@ impl eframe::App for App{
                 panels::navigator(ui,doc,&self.filter,&mut self.selected,&mut action);
                 if self.selected!=old{self.source=None;self.signal=None;self.ladder.navigate();self.record();}
             }else{ui.weak("Файл не открыт");}
-        });
-        if self.show_inspector{
+        });}
+        if self.workspace.inspector{
             egui::Panel::right("inspector").default_size(265.0).size_range(180.0..=420.0).resizable(true).show(ui,|ui|{
                 if let Some(doc)=&self.document{panels::inspector(ui,doc,self.selected,self.ladder.picked.as_ref(),self.signal.as_deref(),&mut action);}
             });
         }
-        if self.show_bottom{
+        if self.workspace.source&&self.tab==Tab::Mnemonics{self.tab=Tab::Signals;}
+        if self.workspace.bottom{
             egui::Panel::bottom("dock").default_size(172.0).size_range(100.0..=380.0).resizable(true).show(ui,|ui|{
                 ui.horizontal(|ui|{
-                    for(tab,label)in Tab::all(){ui.selectable_value(&mut self.tab,tab,label);}
+                    for(tab,label)in Tab::all(){if tab!=Tab::Mnemonics||!self.workspace.source{ui.selectable_value(&mut self.tab,tab,label);}}
                     ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-                        if ui.small_button("×").on_hover_text("Скрыть панель").clicked(){self.show_bottom=false;}
+                        if ui.small_button("×").on_hover_text("Скрыть панель").clicked(){self.workspace.bottom=false;}
                     });
                 });
                 ui.separator();
@@ -270,7 +283,7 @@ impl eframe::App for App{
         egui::CentralPanel::default().show(ui,|ui|{
             if let Some(doc)=&self.document{
                 let previous=self.ladder.picked.clone();
-                let changed=self.ladder.show(ui,doc,&mut self.selected,self.settings,&mut action);
+                let changed=self.ladder.show(ui,doc,&mut self.selected,self.settings,&mut self.workspace,self.source,&mut action);
                 if changed||self.ladder.picked!=previous{
                     self.source=self.ladder.picked.as_ref().and_then(|p|p.line);
                     self.signal=None;self.record();
@@ -296,6 +309,10 @@ impl eframe::App for App{
                     }
                 });
             });
+        }
+        if self.workspace!=self.saved_workspace&&!ctx.input(|i|i.pointer.any_down()){
+            if let Err(e)=self.workspace.save(){self.error=Some(format!("Настройки workspace: {e}"));}
+            self.saved_workspace=self.workspace;
         }
         if self.library_only&&!self.show_library{ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
     }

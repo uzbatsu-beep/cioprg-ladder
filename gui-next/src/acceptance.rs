@@ -73,6 +73,7 @@ fn inspect_document(doc:&Document,load_ms:f64)->Report{
     if geo.invalid>0||geo.networks!=stats.rungs{issues.push("geometry invariant failed".into());}
     let bound=lines.values().filter(|(key,_,_)|doc.bound_note(*key).is_some()).count();
     let _=writeln!(text,"Names: {}; network notes bound: {bound}/{}; total notes: {}",doc.names.len(),doc.notes.network_count(),doc.notes.len());
+    let _=writeln!(text,"Effective name sources: {}",engineering::name_summary(&doc.names));
     if let Some(e)=&doc.notes_error{issues.push(e.clone());}
     for e in &doc.name_errors{issues.push(e.clone());}
     for w in p.warnings.iter().chain(doc.index.warnings.iter()){let _=writeln!(text,"WARNING: {w}");}

@@ -18,6 +18,7 @@ pub struct Document {
     pub notes_error:Option<String>,
     pub name_errors:Vec<String>,
     source_bytes:Vec<u8>,
+    pub revision:u64,
 }
 impl Document {
     pub fn open(path: &Path) -> std::io::Result<Self> {
@@ -37,7 +38,7 @@ impl Document {
         let geometry = crate::ladder::Cache::new(&program);
         let (names,name_errors)=engineering::auto_names(path);
         let (notes,notes_error)=engineering::note_read(path);
-        Ok(Self {path: path.to_owned(), program, index, rows, geometry,names,notes,notes_error,name_errors,source_bytes})
+        Ok(Self {path: path.to_owned(), program, index, rows, geometry,names,notes,notes_error,name_errors,source_bytes,revision:0})
     }
     pub fn first(&self) -> Option<Network> {
         self.rows.iter().find_map(|r| r.first().map(|v| v.0))
@@ -89,10 +90,10 @@ impl Document {
             }
         }
         next.save(&Notes::path_for(&self.path))?;
-        self.notes=next;Ok(())
+        self.notes=next;self.revision=self.revision.wrapping_add(1);Ok(())
     }
     pub fn import_names(&mut self,path:&Path)->std::io::Result<usize>{
-        let n=engineering::load_names(path,4)?;let len=n.len();self.names.merge(&n);Ok(len)
+        let n=engineering::load_names(path,4)?;let len=n.len();self.names.merge(&n);self.revision=self.revision.wrapping_add(1);Ok(len)
     }
     pub fn file_name(&self) -> String {
         self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().into_owned()

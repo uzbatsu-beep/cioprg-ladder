@@ -7,6 +7,7 @@ mod engineering;
 mod ladder;
 mod panels;
 mod theme;
+mod workspace;
 
 use eframe::egui;
 fn main() -> eframe::Result {

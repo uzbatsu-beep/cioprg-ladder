@@ -1,3 +1,9 @@
+## 0.16.0-rc.2 — GUI-NEXT.D-FIX.01
+
+- Полные аннотации Ladder и синхронизированный LST, общий viewport, независимый horizontal scroll, изменяемый split.
+- Компактные векторные кнопки, независимая видимость панелей/аннотаций и отдельные настройки.
+- Источники имён в отчёте, case-insensitive fallback автопоиска; PAR-END не подавляется.
+
 ## 0.16.0-rc.1 — GUI-NEXT.D acceptance candidate
 
 - Локальный отчёт STAB-01F, smoke, матрица приёмки A–D; Win32 остаётся до cutover.

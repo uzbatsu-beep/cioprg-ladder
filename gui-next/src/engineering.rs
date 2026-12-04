@@ -80,7 +80,18 @@ impl Editor {
 pub fn auto_names(path:&Path)->(Names,Vec<String>){
     let mut names=Names::default();let mut errors=Vec::new();
     let dir=path.parent().unwrap_or_else(||Path::new("."));
-    for (candidate,priority) in [(dir.join("IONAME.DAT"),1),(dir.join("IOMNAME.DAT"),2),(path.with_extension("nam"),3)]{
+    let dir=if dir.as_os_str().is_empty(){Path::new(".")}else{dir};
+    let nam=path.file_stem().map(|s|{let mut n=s.to_os_string();n.push(".nam");n}).unwrap_or_default();
+    for (file,priority) in [(std::ffi::OsString::from("IONAME.DAT"),1),(std::ffi::OsString::from("IOMNAME.DAT"),2),(nam,3)]{
+        let mut candidate=dir.join(&file);
+        if !candidate.exists(){
+            if let Ok(entries)=std::fs::read_dir(dir){
+                let mut matches:Vec<_>=entries.filter_map(Result::ok).filter(|e|e.file_name().to_string_lossy().eq_ignore_ascii_case(&file.to_string_lossy())).map(|e|e.path()).collect();
+                matches.sort();
+                if matches.len()>1{errors.push(format!("Несколько вариантов имени файла: {}",file.to_string_lossy()));continue;}
+                if let Some(p)=matches.pop(){candidate=p;}
+            }
+        }
         match std::fs::metadata(&candidate){
             Ok(m) if m.is_file()=>match load_names(&candidate,priority){
                 Ok(n)=>names.merge(&n),Err(e)=>errors.push(format!("{}: {e}",candidate.display())),
@@ -91,6 +102,11 @@ pub fn auto_names(path:&Path)->(Names,Vec<String>){
         }
     }
     (names,errors)
+}
+pub fn name_summary(names:&Names)->String{
+    let mut sources=std::collections::BTreeMap::new();
+    for (_,entry) in names.iter(){*sources.entry(entry.source.as_str()).or_insert(0usize)+=1;}
+    sources.into_iter().map(|(s,n)|format!("{s}: {n}")).collect::<Vec<_>>().join(" · ")
 }
 pub fn load_names(path:&Path,priority:u8)->io::Result<Names>{
     let n=Names::load_with(path,priority)?;
