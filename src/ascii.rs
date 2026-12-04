@@ -67,6 +67,9 @@ pub fn rung_ascii(r: &Rung) -> String {
         Some(e) => expr_ascii(e),
         None => String::new(),
     };
+    let cond = if let Some(reset) = &r.counter_reset {
+        format!("C: {} | R: {} => ", cond, expr_ascii(&reset.condition))
+    } else { cond };
     format!("{}{}", cond, r.outputs().map(out_ascii).collect::<Vec<_>>().join(" -> "))
 }
 
