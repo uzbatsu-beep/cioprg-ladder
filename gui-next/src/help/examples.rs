@@ -21,7 +21,7 @@ pub fn sample(op:&str)->Option<String>{
 pub fn program(s:&str)->cioprg_ladder::Program{cioprg_ladder::parser::parse(&format!("/CIOPRG YAS\n//NAME HELP\nPART 1\n{s}\nEND\n"))}
 pub fn show(ui:&mut egui::Ui,s:&str,settings:Settings,en:bool){
     ui.horizontal(|ui|{ui.strong(if en{"Illustrative example"}else{"Учебный пример"});if ui.small_button(if en{"Copy"}else{"Копировать"}).clicked(){ui.ctx().copy_text(s.to_owned());}});
-    ui.monospace(s);
+    super::code_block(ui,s);
     let p=program(s);
     if s.lines().any(|line|line.starts_with("CNT ")){
         // CNT has distinct count/reset inputs. Do not present the generic
@@ -35,7 +35,7 @@ pub fn show(ui:&mut egui::Ui,s:&str,settings:Settings,en:bool){
 fn counter_symbol(ui:&mut egui::Ui,s:Settings,en:bool){
     ui.small(if en{"Functional sketch, not a reproduced pendant symbol."}else{"Функциональная схема, не копия символа пульта."});
     let c=crate::theme::colors(s);let fg=crate::theme::color(c.text);let accent=crate::theme::color(c.accent);
-    let (r,_)=ui.allocate_exact_size(vec2(ui.available_width().clamp(210.0,470.0),112.0),egui::Sense::hover());
+    let (r,_)=ui.allocate_exact_size(vec2(ui.available_width().clamp(1.0,470.0),112.0),egui::Sense::hover());
     let p=ui.painter_at(r);let x=r.left();let y=r.top();
     let block=egui::Rect::from_min_max(pos2(x+r.width()*0.38,y+10.0),pos2(x+r.width()*0.76,y+102.0));
     let st=Stroke::new(1.4,fg);let font=FontId::monospace(11.0);
@@ -63,8 +63,41 @@ pub fn interactive(ui:&mut egui::Ui,op:&mut usize,a:&mut bool,b:&mut bool,settin
     let s=format!("STR #70020\n{} #70021\nOUT #70200",["AND","OR","AND-NOT"][(*op).min(2)]);
     let result=eval(*op,*a,*b);
     ui.strong(format!("A={} B={} → Q={}",u8::from(*a),u8::from(*b),u8::from(result)));
+    ui.add(egui::ProgressBar::new(if result{1.0}else{0.0}).text(if result{"Q = 1 · ON"}else{"Q = 0 · OFF"}));
     show(ui,&s,settings,en);
     ui.small(if en{"Boolean teaching example only; no live I/O."}else{"Только учебная булева модель; не онлайн-сигналы."});
+}
+/// Independent, deterministic teaching model; no controller I/O or scan clock.
+#[derive(Default)]
+pub struct Steps{value:u8,previous:bool}
+impl Steps{
+    fn tick(&mut self,op:&str,input:bool,reset:bool)->bool{
+        let edge=input&&!self.previous;
+        let falling=!input&&self.previous;
+        self.previous=input;
+        match op{
+            "TMR"=>{self.value=if input{self.value.saturating_add(1).min(3)}else{0};self.value==3},
+            "CNT"=>{if reset{self.value=0;}else if edge{self.value=self.value.saturating_add(1).min(3);}self.value==3},
+            "PLS"=>edge,
+            "PLF"=>falling,
+            _=>false,
+        }
+    }
+}
+pub fn step_demo(ui:&mut egui::Ui,op:&str,model:&mut Steps,input:&mut bool,reset:&mut bool,out:&mut bool,en:bool){
+    if !matches!(op,"TMR"|"CNT"|"PLS"|"PLF"){return;}
+    ui.strong(if en{"Interactive discrete teaching model"}else{"Интерактивная пошаговая модель"});
+    ui.label(if en{"Set the virtual input, then advance one step. Three steps/edges reach the illustrative preset. This is not controller scan simulation."}else{"Задайте виртуальный вход, затем выполните один шаг. Три шага/фронта достигают условной уставки. Это не симуляция скана контроллера."});
+    ui.horizontal_wrapped(|ui|{
+        ui.checkbox(input,if op=="CNT"{"Count"}else{"Input"});
+        if op=="CNT"{ui.checkbox(reset,"Reset");}
+        if ui.button(if en{"Step"}else{"Шаг"}).clicked(){*out=model.tick(op,*input,*reset);}
+        if ui.button(if en{"Clear demo"}else{"Сброс примера"}).clicked(){*model=Steps::default();*input=false;*reset=false;*out=false;}
+    });
+    if matches!(op,"TMR"|"CNT"){
+        ui.add(egui::ProgressBar::new(model.value as f32/3.0).text(format!("{} / 3",3-model.value)));
+    }
+    ui.strong(if *out{"Q = 1 · ON"}else{"Q = 0 · OFF"});
 }
 pub fn timing(ui:&mut egui::Ui,op:&str,s:Settings,en:bool){
     // Discrete conceptual timing, not scan simulation. Explicit pulse width = one sample.
@@ -99,6 +132,15 @@ pub fn timing(ui:&mut egui::Ui,op:&str,s:Settings,en:bool){
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn discrete_models_reset_and_edges(){
+        let mut t=Steps::default();
+        assert!(!t.tick("TMR",true,false));assert!(!t.tick("TMR",true,false));assert!(t.tick("TMR",true,false));assert!(!t.tick("TMR",false,false));
+        let mut c=Steps::default();
+        for n in 0..3{assert_eq!(c.tick("CNT",true,false),n==2);assert_eq!(c.tick("CNT",true,false),n==2);c.tick("CNT",false,false);}
+        assert!(!c.tick("CNT",true,true));
+        let mut p=Steps::default();assert!(p.tick("PLS",true,false));assert!(!p.tick("PLS",true,false));
+        let mut f=Steps::default();assert!(!f.tick("PLF",true,false));assert!(f.tick("PLF",false,false));assert!(!f.tick("PLF",false,false));
+    }
     #[test]fn boolean_truth_table(){for a in [false,true]{for b in [false,true]{assert_eq!(eval(0,a,b),a&&b);assert_eq!(eval(1,a,b),a||b);assert_eq!(eval(2,a,b),a&&!b);}}}
     #[test]fn samples_cover_catalog(){for i in cioprg_ladder::instr::all(){if matches!(i.op,"PART"|"END"){continue;}let s=sample(i.op).unwrap();let p=program(&s);assert!(p.rung_count()>0,"{}",i.op);}}
 }
