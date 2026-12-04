@@ -212,6 +212,7 @@ pub fn build(
             || !CONTACT_OPS.contains(&op)
                 && !matches!(op, "AND-STR" | "OR-STR" | "GSTR" | "GOUT");
         if is_output
+            && !matches!(op, "CNT" | "TMR")
             && m.cascadable
             && m.acc.is_none()
             && m.stack.is_empty()
@@ -274,6 +275,10 @@ pub fn build(
 
         // No ordinary output is allowed to silently leave a pending branch
         // for the next network. An unfinished branch is a structural error.
+        if op == "TMR" && m.acc.is_none() {
+            warnings.push(format!("[ERROR PAR-TMR] строка {}: TMR требует входное условие", instr.line));
+            m = Machine::new(); recovering = true; i += 1; continue;
+        }
         if is_output && !m.stack.is_empty() {
             warnings.push(format!("[ERROR PAR-STACK] строка {}: выход при незакрытых ветвях", instr.line));
             m = Machine::new();
