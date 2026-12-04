@@ -248,6 +248,7 @@ static DB: &[InstrInfo] = &[
         func_en: "On-delay timer working on a binary value; internal clock 0.1 s. Counting starts when the input turns ON, the current value decreases every 0.1 s and the TMR contact turns ON at zero.",
         notes: &[
             "Значение времени задаётся в единицах 0,1 с: S=100 — примерно 10 с.",
+            "Следующий OUT управляется контактом завершения TMR, а не входом запуска." ,
             "Регистр текущего значения нельзя использовать как результат других инструкций.",
         ],
         source: "YRC1000 Basic Information, 12.2.12",
@@ -275,7 +276,7 @@ static DB: &[InstrInfo] = &[
                при достижении 0 контакт CNT включается и держится, пока сброс выключен. \
                При включении питания YRC1000 счётчик сбрасывается.",
         func_en: "Down counter; counts OFF-to-ON transitions of the counter input, current value decreases to zero and the CNT contact turns ON. Reset holds the value at the preset.",
-        notes: &["Счёт — по фронту OFF→ON входа счёта."],
+        notes: &["Счёт — по фронту OFF→ON входа счёта.","Первое условие — C (счёт), второе — R (сброс); R имеет приоритет. Следующий OUT управляется контактом CNT, а не условием C или R напрямую."],
         source: "YRC1000 Basic Information, 12.2.13",
     },
     // ---------------------------------------------------------- групповая передача
