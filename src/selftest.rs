@@ -74,7 +74,7 @@ impl Rng {
 pub fn run(p: &Program, trials: u64) -> Result<usize, Vec<String>> {
     let mut signals: Vec<String> = Vec::new();
     for r in p.rungs() {
-        if let Some(c) = &r.cond {
+        for (c, _) in r.conditions() {
             let mut list = Vec::new();
             c.contacts(&mut list);
             for (bit, _) in list {
@@ -95,8 +95,8 @@ pub fn run(p: &Program, trials: u64) -> Result<usize, Vec<String>> {
             values.insert(s.clone(), rng.coin());
         }
         for rung in p.rungs() {
-            let Some(cond) = &rung.cond else { continue };
-            let Some(flat) = eval_flat(&rung.condition_instrs, &values) else {
+            for (cond, source) in rung.conditions() {
+            let Some(flat) = eval_flat(source, &values) else {
                 if failures.len() < 10 {
                     failures.push(format!("строка {}: некорректный исходный стек условия", rung.line));
                 }
@@ -109,6 +109,7 @@ pub fn run(p: &Program, trials: u64) -> Result<usize, Vec<String>> {
                     "строка {}: дерево={} инструкции={} (проба {})",
                     rung.line, tree, flat, trial
                 ));
+            }
             }
         }
     }
