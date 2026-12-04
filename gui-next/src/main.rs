@@ -4,6 +4,7 @@ mod acceptance;
 mod app;
 mod document;
 mod engineering;
+mod help;
 mod ladder;
 mod panels;
 mod theme;

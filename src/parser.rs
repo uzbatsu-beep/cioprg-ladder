@@ -127,7 +127,14 @@ pub fn parse(text: &str) -> Program {
             sections[idx].rungs.clear();
             continue;
         }
-        if !list.is_empty() && sections[idx].end_line.is_none() {
+        // Concurrent I/O manuals DX100/DX200/YRC1000 §§12.2.10–11:
+        // PART 1 (system) can be followed directly by PART 2 (user).
+        // END terminates the program; do not invent an END at the boundary.
+        let system_to_user = sections[idx].kind == SectionKind::Part
+            && sections[idx].title == "PART 1"
+            && sections.get(idx + 1).is_some_and(|s| s.kind == SectionKind::Part && s.title == "PART 2");
+        if (!list.is_empty() || sections[idx].kind == SectionKind::Part)
+            && sections[idx].end_line.is_none() && !system_to_user {
             warnings.push(format!("[ERROR PAR-END] строка {}: отсутствует END секции {}", sections[idx].line, sections[idx].title));
         }
         let (rungs, warn) = builder::build(&list, idx, &notes);
@@ -186,4 +193,34 @@ fn looks_numeric_row(t: &str) -> bool {
         any = true;
     }
     any
+}
+
+#[cfg(test)]
+mod part_boundary_tests {
+    use super::*;
+    fn parse_parts(t:&str)->Program {parse(&format!("/CIOPRG YAS\n//NAME HELP\n{t}\n"))}
+    #[test]
+    fn system_to_user_without_intermediate_end_is_documented(){
+        let p=parse_parts("PART 1\nSTR #70010\nOUT #70100\nPART 2\nSTR #70011\nOUT #70101\nEND");
+        assert!(!p.warnings.iter().any(|w|w.contains("PAR-END")));
+        assert_eq!(p.rung_count(),2);
+        assert_eq!(p.sections[0].end_line,None);
+        assert_eq!(p.sections[1].end_line,Some(9));
+    }
+    #[test]
+    fn missing_final_end_still_diagnosed_even_if_empty(){
+        for t in ["PART 1\nSTR #70010\nOUT #70100\nPART 2\nSTR #70011\nOUT #70101","PART 1\nSTR #70010\nOUT #70100\nPART 2"]{
+            let p=parse_parts(t);
+            let w:Vec<_>=p.warnings.iter().filter(|w|w.contains("PAR-END")).collect();
+            assert_eq!(w.len(),1);
+            assert!(w[0].contains("PART 2"));
+        }
+    }
+    #[test]
+    fn unexpected_part_or_message_boundary_does_not_hide_missing_end(){
+        for t in ["PART 1\nSTR #70010\nOUT #70100\nPART 3\nEND","PART 1\nSTR #70010\nOUT #70100\n//MESSAGE\nExample"]{
+            let p=parse_parts(t);
+            assert!(p.warnings.iter().any(|w|w.contains("PAR-END")&&w.contains("PART 1")));
+        }
+    }
 }

@@ -18,7 +18,7 @@ pub struct App {
     show_library:bool,
     ladder:crate::ladder::View,
     library_only:bool,
-    editor:Option<Editor>,history:History,signal:Option<String>,hit_pos:Option<usize>,signal_filter:String,signal_sort:usize,signal_kind:usize,library_english:bool,library_query:String,focus_search:bool,
+    editor:Option<Editor>,history:History,signal:Option<String>,hit_pos:Option<usize>,signal_filter:String,signal_sort:usize,signal_kind:usize,help:crate::help::Help,search_focused:bool,focus_search:bool,
 }
 impl App{
     pub fn new(cc:&eframe::CreationContext<'_>, initial:Option<PathBuf>,library:bool)->Self{
@@ -28,7 +28,7 @@ impl App{
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx,settings);
         let mut app=Self{document:None,selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
-            tab:Tab::Signals,settings,error,workspace,saved_workspace:workspace,show_library:library,library_only:library,ladder:crate::ladder::View::default(),editor:None,history:History::default(),signal:None,hit_pos:None,signal_filter:String::new(),signal_sort:0,signal_kind:0,library_english:false,library_query:String::new(),focus_search:false};
+            tab:Tab::Signals,settings,error,workspace,saved_workspace:workspace,show_library:library,library_only:library,ladder:crate::ladder::View::default(),editor:None,history:History::default(),signal:None,hit_pos:None,signal_filter:String::new(),signal_sort:0,signal_kind:0,help:crate::help::Help::default(),search_focused:false,focus_search:false};
         if let Some(path)=initial {app.open(path);}
         app
     }
@@ -95,6 +95,7 @@ impl App{
     }
     fn action(&mut self,action:Action){
         match action{
+            Action::Help(page,param)=>{self.help.open(page,param);self.show_library=true;}
             Action::Jump(key,line)=>{self.jump(key,Some(line));self.record();}
             Action::Source(key,line)=>{self.signal=None;self.jump(key,Some(line));self.ladder.keep_viewport();self.record();}
             Action::SearchHit(i)=>self.select_hit(i),
@@ -178,11 +179,11 @@ impl App{
                 ui.checkbox(&mut self.workspace.bottom,"Нижняя панель");
             });
             ui.menu_button("Справка",|ui|{
-                if ui.button("Библиотека инструкций").clicked(){self.show_library=true;ui.close();}
-                ui.small("GUI-NEXT.D · 0.16.0-rc.3");
+                if ui.button("Engineering Help Center").clicked(){self.help.open(crate::help::catalog::Page::Topic("home"),None);self.show_library=true;ui.close();}
+                ui.small("HELP.01 · 0.17.0-preview.1");
             });
             ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-                if theme::toolbar(ui,self.settings,"book",false).on_hover_text("Библиотека инструкций (F1)").clicked(){self.show_library=true;}
+                if theme::toolbar(ui,self.settings,"book",false).on_hover_text("Engineering Help Center (F1)").clicked(){self.show_library=true;}
                 let icon=if self.settings.mode==Mode::Dark{"sun"}else{"moon"};
                 if theme::toolbar(ui,self.settings,icon,false).on_hover_text("Светлая / тёмная тема").clicked(){
                     self.settings.mode=if self.settings.mode==Mode::Dark{Mode::Light}else{Mode::Dark};
@@ -208,7 +209,13 @@ impl eframe::App for App{
         }
         if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::O)){self.pick();}
         if ctx.input(|i|i.key_pressed(Key::F5)){self.reload();}
-        if ctx.input(|i|i.key_pressed(Key::F1)){self.show_library=true;}
+        if ctx.input(|i|i.key_pressed(Key::F1)){
+            if !self.show_library{
+                let(page,param)=crate::help::context::resolve(self.document.as_ref(),self.selected,self.source,self.ladder.picked.as_ref(),self.signal.is_some(),self.search_focused);
+                self.help.open(page,param);
+            }
+            self.show_library=true;
+        }
         if self.editor.is_none(){
             if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::F)){self.tab=Tab::Search;self.workspace.bottom=true;self.focus_search=true;}
             if ctx.input(|i|i.key_pressed(Key::F3)){self.step_hit(!ctx.input(|i|i.modifiers.shift));}
@@ -228,7 +235,7 @@ impl eframe::App for App{
         egui::Panel::top("top").show(ui,|ui| self.top(ui));
         egui::Panel::bottom("status").show(ui,|ui|{
             ui.horizontal(|ui|{
-                ui.small("Offline · GUI-NEXT.D-FIX.01 · UTF-8");
+                ui.small("Offline · HELP.01 · UTF-8");
                 if let Some(error)=&self.error{
                     ui.colored_label(egui::Color32::from_rgb(210,78,70),error);
                     if ui.small_button("×").clicked(){self.error=None;}
@@ -249,6 +256,7 @@ impl eframe::App for App{
                 if let Some(doc)=&self.document{panels::inspector(ui,doc,self.selected,self.ladder.picked.as_ref(),self.signal.as_deref(),&mut action);}
             });
         }
+        if self.tab!=Tab::Search||!self.workspace.bottom{self.search_focused=false;}
         if self.workspace.source&&self.tab==Tab::Mnemonics{self.tab=Tab::Signals;}
         if self.workspace.bottom{
             egui::Panel::bottom("dock").default_size(172.0).size_range(100.0..=380.0).resizable(true).show(ui,|ui|{
@@ -264,6 +272,7 @@ impl eframe::App for App{
                     ui.horizontal(|ui|{
                         let response=ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("addr: / read: / write: / op: / text: / name: / note:").desired_width(280.0));
                         if self.focus_search{response.request_focus();self.focus_search=false;}
+                        self.search_focused=response.has_focus();
                         submit=ui.button("Найти").clicked() || response.lost_focus()&&ctx.input(|i|i.key_pressed(Key::Enter));
                     });
                     if submit{self.find();}
@@ -302,20 +311,7 @@ impl eframe::App for App{
         });
         if let Some(action)=action{self.action(action);}
         if let Some(editor)=&mut self.editor{if let Some(doc)=&mut self.document{if editor.show(&ctx,doc){self.editor=None;}}}
-        if self.show_library{
-            egui::Window::new("Библиотека инструкций").open(&mut self.show_library).default_size([560.0,420.0]).show(&ctx,|ui|{
-                ui.horizontal(|ui|{ui.selectable_value(&mut self.library_english,false,"RU");ui.selectable_value(&mut self.library_english,true,"EN");});
-                ui.add(egui::TextEdit::singleline(&mut self.library_query).hint_text("Мнемоника / описание").desired_width(f32::INFINITY));
-                let q=self.library_query.trim().to_lowercase();
-                egui::ScrollArea::vertical().show(ui,|ui|{
-                    for i in cioprg_ladder::instr::all().iter().filter(|i|q.is_empty()||format!("{} {} {}",i.op,i.title,i.title_en).to_lowercase().contains(&q)){
-                        egui::CollapsingHeader::new(format!("{} — {}",i.op,if self.library_english{i.title_en}else{i.title})).show(ui,|ui|{
-                            ui.monospace(i.format);ui.label(if self.library_english{i.func_en}else{i.func});for p in i.params{ui.label(format!("{} · {:?} · {}",p.name,p.role,p.types));}for n in i.notes{ui.label(*n);}ui.small(i.source);
-                        });
-                    }
-                });
-            });
-        }
+        if self.show_library{self.help.show(&ctx,&mut self.show_library,self.settings);}
         if self.workspace!=self.saved_workspace&&!ctx.input(|i|i.pointer.any_down()){
             if let Err(e)=self.workspace.save(){self.error=Some(format!("Настройки workspace: {e}"));}
             self.saved_workspace=self.workspace;

@@ -7,7 +7,7 @@ use std::{io::{self,Write},path::{Path,PathBuf}};
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum Target { Network(Network), Signal(String) }
 #[derive(Clone,Debug)]
-pub enum Action { Jump(Network,usize), Source(Network,usize), SearchHit(usize), SelectSignal(String), Search(String), Edit(Target) }
+pub enum Action { Help(crate::help::catalog::Page,Option<usize>), Jump(Network,usize), Source(Network,usize), SearchHit(usize), SelectSignal(String), Search(String), Edit(Target) }
 
 pub fn menu(ui:&mut egui::Ui, target:Target, action:&mut Option<Action>) {
     if ui.button("Комментарий…").clicked(){*action=Some(Action::Edit(target.clone()));ui.close();}
@@ -17,6 +17,7 @@ pub fn menu(ui:&mut egui::Ui, target:Target, action:&mut Option<Action>) {
             if ui.button(title).clicked(){*action=Some(Action::Search(format!("{prefix}{addr}")));ui.close();}
         }
         if ui.button("Копировать адрес").clicked(){ui.ctx().copy_text(addr);ui.close();}
+        if ui.button("Справка по адресации").clicked(){*action=Some(Action::Help(crate::help::catalog::Page::Topic("addresses"),None));ui.close();}
     }
 }
 

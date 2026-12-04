@@ -1,0 +1,26 @@
+# HELP.01 — Engineering Help Center
+
+Approved scope: offline help, instruction reference, context F1, guides, addresses/files, diagnostics, Ladder and timing examples, interactive Boolean examples, RU/EN, CLI/keys. Single PR, no new dependencies.
+
+## Sources and evidence (2026-12-04)
+
+- [YRC1000 Concurrent I/O R12 official contents](https://knowledge.motoman.com/hc/en-us/articles/40670912825362-YRC1000-OPTIONS-INSTRUCTIONS-FOR-CONCURRENT-I-O-R12), manual 178648-1CD: section headings 12.2.1–34 verified. Full PDF was inaccessible in this research session. Existing instr.rs is the source of detailed parameters; not independently re-certified.
+- [Concurrent I/O Overview](https://knowledge.motoman.com/hc/en-us/articles/1500012236161-Concurrent-I-O-Overview): official overview, separate system/user ladders, controller-specific I/O maps, source-file and group/block-transfer context, links to DX100 (155491-1CD), DX200 (165294-1CD).
+- DX100 and DX200 manuals linked but PDF access failed. No blanket compatibility assertion. SET/RST absent from verified contents; OUT-NOT present in app but not separately listed in index. GRP is display alias, PART/END markers. No invented instruction entries. Existing catalog retains its source labels; Help adds evidence status.
+- Illustrations are original, generated from synthetic LST via existing parser/layout/renderer, not reproduced manual pages. Timing diagrams conceptual; not scan simulator. CNT drawing reflects current parser, not a guarantee of exact controller symbol; verify against manual.
+- No remote fetching at runtime. External links only on explicit click. RU/EN article text and existing descriptions; parameter types and detailed notes retain original wording where translation unavailable.
+
+## QA
+H-01 navigation, resize, themes, language, history, standalone --library.
+H-02 37 catalog records, source references, exact lookup, bilingual full-text query.
+H-03 context F1 (selected source, block parameter, contact, signal, focused search, no selection); diagnostic and right-click links.
+H-04 synthetic examples, graphics, timing TMR/CNT/PLS/PLF, interactive AND/OR/AND-NOT; source copy.
+H-05 user guide, formats, export, CLI, keys, diagnostics, offline startup.
+H-06 regression of Ladder and source synchronization, comments, workspace settings, search, legacy CLI.
+Manual QA pending. GUI-NEXT D-04/06/08 remain open.
+
+## Additional source checks and parser correction
+
+Consulted HTML mirrors of [YRC1000](https://www.manualzz.com/doc/84663174/yaskawa-motoman-yrc1000-owner-s-manual), [DX200](https://manualzz.com/doc/84662547/yaskawa-motoman-dx200-concurrent-i-o-owner-s-manual), [DX100 Rev2](https://studylib.net/doc/27476996/dx100---concurrent-io-rev2). §§12.2.10–11 show direct PART 1 → PART 2 and one final END; §§12.2.12 agree on TMR time base and register format in the consulted editions. These are third-party text copies, not authenticated official PDFs. DX100 Rev2 contents stop at ROR before arithmetic flags; BMOV/CMP not listed in that edition, not proof of absence in every DX100 version. PAR-END correction allows the documented boundary only, still checks final END and unexpected boundaries, with three regressions; real 324-network file must be audited again. No actual controller test or blanket compatibility claim. Existing source labels for other parameters remain unverified in full.
+
+Review: original examples use auxiliary relay addresses, AND-STR/OR-STR demonstrate composite conditions. CNT has a dedicated illustrative C/R/Q functional sketch (not exact pendant symbol), because generic renderer does not guarantee its two-input topology. Links to source copies appear in Help. Timing diagrams are discrete teaching sketches, not controller scan models.

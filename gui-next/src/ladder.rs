@@ -370,7 +370,15 @@ impl View {
                 let drag=ui.interact(divider.expand(2.0),ui.scope_id().with("source-divider"),Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
                 if drag.dragged(){if let Some(pos)=drag.interact_pointer_pos(){options.ratio=(((pos.x-canvas.left())/width*100.0).round() as i32).clamp(50,85) as u8;}}
             }
-            response.context_menu(|ui|{if let Some(target)=self.context.clone(){engineering::menu(ui,target,action);}else{ui.close();}});
+            response.context_menu(|ui|{
+                if let Some(target)=self.context.clone(){
+                    engineering::menu(ui,target,action);
+                    if ui.button("Справка по инструкции").clicked(){
+                        let (page,param)=crate::help::context::resolve(Some(doc),*selected,self.picked.as_ref().and_then(|p|p.line),self.picked.as_ref(),false,false);
+                        *action=Some(Action::Help(page,param));ui.close();
+                    }
+                }else{ui.close();}
+            });
         });
         *selected!=previous
     }
@@ -429,6 +437,13 @@ fn horizontal_offset(view_width:f32,content_width:f32,alignment:LadderAlignment,
     }else{
         -pan.clamp(0.0,-free)
     }
+}
+pub fn help_example(ui:&mut egui::Ui,rung:&cioprg_ladder::Rung,settings:Settings){
+    let g=Geometry::new(layout::layout_rung(rung));
+    let z=(ui.available_width()/g.width).min(1.0).max(0.1);
+    let (rect,_)=ui.allocate_exact_size(vec2(g.width*z,g.height*z),Sense::hover());
+    let p=ui.painter_at(rect);
+    let _=paint_network(&p,rect,&g,z,settings,Network{section:0,offset:0},"Ladder",false,None,0.0,LadderAlignment::Left);
 }
 fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Network,title:&str,selected:bool,picked:Option<&Selection>,pan:f32,alignment:LadderAlignment)->Vec<Hit>{
     let c=theme::colors(settings);
