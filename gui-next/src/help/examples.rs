@@ -23,39 +23,16 @@ pub fn show(ui:&mut egui::Ui,s:&str,settings:Settings,en:bool){
     ui.horizontal(|ui|{ui.strong(if en{"Illustrative example"}else{"Учебный пример"});if ui.small_button(if en{"Copy"}else{"Копировать"}).clicked(){ui.ctx().copy_text(s.to_owned());}});
     super::code_block(ui,s);
     let p=program(s);
-    if s.lines().any(|line|line.starts_with("CNT ")){
-        // CNT has distinct count/reset inputs. Do not present the generic
-        // renderer as a faithful two-input controller model.
-        counter_symbol(ui,settings,en);
-    }else if p.warnings.is_empty(){
+    if p.warnings.is_empty(){
         for r in p.rungs(){crate::ladder::help_example(ui,r,settings);}
     }else{ui.weak(if en{"Example renderer reported diagnostics; source only."}else{"Рендер примера выдал диагностику; показан только исходник."});}
-    ui.small(if en{"Illustrative source, not a controller-ready program."}else{"Учебный фрагмент, не готовая программа контроллера."});
-}
-fn counter_symbol(ui:&mut egui::Ui,s:Settings,en:bool){
-    ui.small(if en{"Functional sketch, not a reproduced pendant symbol."}else{"Функциональная схема, не копия символа пульта."});
-    let c=crate::theme::colors(s);let fg=crate::theme::color(c.text);let accent=crate::theme::color(c.accent);
-    let (r,_)=ui.allocate_exact_size(vec2(ui.available_width().clamp(1.0,470.0),112.0),egui::Sense::hover());
-    let p=ui.painter_at(r);let x=r.left();let y=r.top();
-    let block=egui::Rect::from_min_max(pos2(x+r.width()*0.38,y+10.0),pos2(x+r.width()*0.76,y+102.0));
-    let st=Stroke::new(1.4,fg);let font=FontId::monospace(11.0);
-    p.rect_stroke(block,3.0,Stroke::new(1.4,accent),egui::StrokeKind::Inside);
-    p.text(block.center_top()+vec2(0.0,5.0),Align2::CENTER_TOP,"CNT",FontId::proportional(14.0),accent);
-    p.text(block.center()+vec2(8.0,0.0),Align2::CENTER_CENTER,"S=3",font.clone(),fg);
-    p.text(block.center_bottom()-vec2(0.0,7.0),Align2::CENTER_BOTTOM,"D=M021",font.clone(),fg);
-    for (yy,label,port) in [(y+41.0,"#70020","C"),(y+76.0,"#70021","R")]{
-        let a=x+12.0;let b=x+24.0;
-        p.line_segment([pos2(x,yy),pos2(a,yy)],st);
-        p.line_segment([pos2(a,yy-8.0),pos2(a,yy+8.0)],st);
-        p.line_segment([pos2(b,yy-8.0),pos2(b,yy+8.0)],st);
-        p.line_segment([pos2(b,yy),pos2(block.left(),yy)],st);
-        p.text(pos2(x+3.0,yy-12.0),Align2::LEFT_BOTTOM,label,font.clone(),fg);
-        p.text(pos2(block.left()+4.0,yy),Align2::LEFT_CENTER,port,font.clone(),fg);
+    if s.lines().any(|line|line.starts_with("CNT ")){
+        ui.small(if en{"C = first condition (count); R = second condition (priority reset); Q = counter completion, not a direct contact."}else{"C — первое условие (счёт); R — второе (приоритетный сброс); Q — состояние завершения счёта, не прямой контакт."});
     }
-    let yy=block.center().y;
-    p.line_segment([pos2(block.right(),yy),pos2(r.right()-8.0,yy)],st);
-    p.text(pos2(r.right()-3.0,yy-9.0),Align2::RIGHT_BOTTOM,"Q",font,fg);
-    ui.small(if en{"C = count; R = reset (priority); Q = counter contact. Source example uses two STR instructions."}else{"C — счёт; R — сброс с приоритетом; Q — контакт счётчика. В исходнике два STR."});
+    if s.lines().any(|line|line.starts_with("TMR ")){
+        ui.small(if en{"Q is the elapsed timer contact, not the start condition."}else{"Q — контакт выдержки времени, не вход запуска."});
+    }
+    ui.small(if en{"Illustrative source, not a controller-ready program."}else{"Учебный фрагмент, не готовая программа контроллера."});
 }
 pub fn eval(op:usize,a:bool,b:bool)->bool{match op{0=>a&&b,1=>a||b,_=>a&&!b}}
 pub fn interactive(ui:&mut egui::Ui,op:&mut usize,a:&mut bool,b:&mut bool,settings:Settings,en:bool){
@@ -89,13 +66,13 @@ pub fn step_demo(ui:&mut egui::Ui,op:&str,model:&mut Steps,input:&mut bool,reset
     ui.strong(if en{"Interactive discrete teaching model"}else{"Интерактивная пошаговая модель"});
     ui.label(if en{"Set the virtual input, then advance one step. Three steps/edges reach the illustrative preset. This is not controller scan simulation."}else{"Задайте виртуальный вход, затем выполните один шаг. Три шага/фронта достигают условной уставки. Это не симуляция скана контроллера."});
     ui.horizontal_wrapped(|ui|{
-        ui.checkbox(input,if op=="CNT"{"Count"}else{"Input"});
-        if op=="CNT"{ui.checkbox(reset,"Reset");}
+        ui.checkbox(input,if op=="CNT"{if en{"Count"}else{"Счёт"}}else if en{"Input"}else{"Вход"});
+        if op=="CNT"{ui.checkbox(reset,if en{"Reset"}else{"Сброс"});}
         if ui.button(if en{"Step"}else{"Шаг"}).clicked(){*out=model.tick(op,*input,*reset);}
         if ui.button(if en{"Clear demo"}else{"Сброс примера"}).clicked(){*model=Steps::default();*input=false;*reset=false;*out=false;}
     });
     if matches!(op,"TMR"|"CNT"){
-        ui.add(egui::ProgressBar::new(model.value as f32/3.0).text(format!("{} / 3",3-model.value)));
+        ui.add(egui::ProgressBar::new(model.value as f32/3.0).text(format!("{} / 3 · {} {}",model.value,if en{"remaining"}else{"остаток"},3-model.value)));
     }
     ui.strong(if *out{"Q = 1 · ON"}else{"Q = 0 · OFF"});
 }
