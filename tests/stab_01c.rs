@@ -104,15 +104,21 @@ fn exact_contact_and_coil_positions() {
     assert_eq!(search::run(&p,&i,"OUT-NOT")[0].line,7);
 }
 #[test]
-fn restored_branch_retains_original_source() {
+fn counter_inputs_retain_original_source_in_one_network() {
     let p=parse("STR #10010\nSTR #10011\nCNT M001,20\nOUT #20010");
     assert!(p.warnings.is_empty(),"{:?}",p.warnings);
     let i=Index::build(&p);
     let a=&i.get("#10010").unwrap().uses[0];
     let b=&i.get("#10011").unwrap().uses[0];
-    assert_eq!((a.rung,a.line,a.op.as_str()),(2,4,"STR"));
+    assert_eq!((a.rung,a.line,a.op.as_str()),(1,4,"STR"));
     assert_eq!((b.rung,b.line,b.op.as_str()),(1,5,"STR"));
-    assert_eq!(p.sections[0].rungs[1].line,7);
+    assert_eq!(p.rung_count(),1);
+    let r=&p.sections[0].rungs[0];
+    assert_eq!(r.line,4);
+    assert_eq!(r.stateful_result(),Some(cioprg_ladder::model::StatefulResult::CounterZero));
+    assert_eq!(r.extra.len(),1);
+    assert_eq!(i.get("#20010").unwrap().uses[0].rung,1);
+    assert!(cioprg_ladder::check::stateful_boundaries(&p).findings.is_empty());
     assert!(cioprg_ladder::check::roundtrip(&p).ok());
     assert_eq!(cioprg_ladder::selftest::run(&p,16).unwrap(),32);
 }
@@ -158,4 +164,54 @@ fn complexity_limit_recovers_without_invented_output() {
         assert!(i.get("#20010").is_none());
         assert!(i.get("#20020").is_some());
     }
+}
+
+#[test]
+fn nested_counter_inputs_are_independent_and_followed_by_next_network(){
+    let p=parse("STR #10010\nSTR #10011\nAND-NOT #10012\nOR-STR\nSTR #10013\nSTR-NOT #10014\nOR-STR\nCNT M001,3\nOUT #20010\nSTR #10015\nOUT #20011");
+    assert!(p.warnings.is_empty(),"{:?}",p.warnings);
+    assert_eq!(p.rung_count(),2);
+    let r=&p.sections[0].rungs[0];
+    let count=r.cond.as_ref().unwrap();
+    let reset=&r.counter_reset.as_ref().unwrap().condition;
+    for bits in 0..32 {
+        let value=|a:&cioprg_ladder::BitRef|{let n=a.addr().parse::<usize>().unwrap()-10010; bits & (1<<n)!=0};
+        let b=|n| bits & (1<<n)!=0;
+        assert_eq!(count.eval(&mut |a|value(a)),b(0)||(b(1)&&!b(2)));
+        assert_eq!(reset.eval(&mut |a|value(a)),b(3)||!b(4));
+    }
+    assert!(cioprg_ladder::check::roundtrip(&p).ok());
+    assert!(cioprg_ladder::check::stateful_boundaries(&p).findings.is_empty());
+    let layout=cioprg_ladder::layout::layout_rung(r);
+    assert!(layout.prims.iter().any(|v|matches!(v,cioprg_ladder::layout::Prim::Box{reset_row:Some(y),..} if *y>=2.0)));
+    assert_eq!(layout.prims.iter().filter(|v|matches!(v,cioprg_ladder::layout::Prim::Contact{..})).count(),5);
+}
+#[test]
+fn malformed_counter_does_not_consume_or_invent_output(){
+    for body in ["STR #10010\nCNT M001,3","STR #10010\nSTR #10011\nSTR #10012\nCNT M001,3"] {
+        let p=parse(&format!("{body}\nOUT #20010\nSTR #10013\nOUT #20011"));
+        assert!(p.warnings.iter().any(|w|w.contains("PAR-CNT")));
+        let i=Index::build(&p);
+        assert!(i.get("#20010").is_none());
+        assert!(i.get("#20011").is_some());
+        assert!(!cioprg_ladder::check::stateful_boundaries(&p).findings.is_empty());
+    }
+}
+#[test]
+fn implicit_flags_are_separate_from_explicit_operands(){
+    use cioprg_ladder::signals::{implicit_arithmetic_writes,FlagEffect};
+    let p=parse("STR #10010\nADD M001,M002,M003\nSTR #51400\nOUT #20010\nSTR #10011\nSHL M004,1,M005");
+    let writes=implicit_arithmetic_writes(&p);
+    assert_eq!(writes.len(),6);
+    assert_eq!((writes[0].addr,writes[0].line,writes[0].effect),("#51400",5,FlagEffect::Calculated));
+    assert_eq!(writes[2].effect,FlagEffect::Cleared);
+    assert_eq!(writes[3].line,9);
+    let index=Index::build(&p);
+    assert_eq!((index.get("#51400").unwrap().reads(),index.get("#51400").unwrap().writes()),(1,0));
+}
+#[test]
+fn independent_boundary_oracle_detects_wrong_model(){
+    let mut p=parse("STR #10010\nSTR #10011\nCNT M001,3\nOUT #20010");
+    p.sections[0].rungs[0].counter_reset=None;
+    assert!(!cioprg_ladder::check::stateful_boundaries(&p).findings.is_empty());
 }
