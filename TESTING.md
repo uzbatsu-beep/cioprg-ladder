@@ -198,3 +198,7 @@ HELP follow-up: synthetic examples use auxiliary relay addresses; CNT two-input 
 - CI PR 47320794689: Debug 103 PASS / 1 ignored, Release 103 PASS / 1 ignored, NEXT 33 PASS; три отчёта smoke PASS, 0 warnings/findings. Старый ignored fixture не зачтён.
 - Текущий smoke не является строгим gate итогового статуса отчёта (см. QA-02). Перед D-08 проверить итог PASS, warnings, stateful findings, geometry/provenance и привязки notes.
 - Ручные результаты, GD и SF-A01–07 — только в [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md). D.4: повторяемые замеры автоматизировать, GUI lifecycle и визуальные свойства проверять вручную.
+
+## QA-02 — строгий NEXT Acceptance Smoke
+
+В существующем Windows workflow положительные samples (`demo`, `timer`, `messages`) должны вернуть exit 0 и полный PASS; проверяются точные строки отчёта, равенство coverage/replay, ожидаемое число CNT/TMR (3/1/0), отсутствие findings, warnings, ошибок provenance/геометрии/поиска и orphan notes. Отдельный временный синтетический файл содержит корректную сеть и CNT без Reset: exit 1, PAR-CNT, ненулевые stateful findings и REVIEW REQUIRED обязательны. Ошибка ввода/вывода (exit 2) не считается ожидаемой диагностикой. Отчёты печатаются в CI до проверки статуса. Новых зависимостей нет. Успешный CI необходим для закрытия QA-02, не является ручной SF-приёмкой.
