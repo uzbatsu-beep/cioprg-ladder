@@ -99,6 +99,14 @@ pub fn toolbar(ui:&mut egui::Ui,s:Settings,kind:&str,active:bool)->egui::Respons
     let st=Stroke::new(1.4,fg);
     let line=|a,b|{p.line_segment([a,b],st);};
     match kind{
+        "align-left"|"align-center"|"align-right"=>{
+            let anchor=match kind{"align-left"=>-7.0,"align-right"=>7.0,_=>0.0};
+            line(q(anchor,-8.0),q(anchor,8.0));
+            for (y,width) in [(-5.0,11.0),(0.0,7.0),(5.0,13.0)]{
+                let (x1,x2)=match kind{"align-left"=>(-7.0,-7.0+width),"align-right"=>(7.0-width,7.0),_=>(-width/2.0,width/2.0)};
+                line(q(x1,y),q(x2,y));
+            }
+        }
         "palette"=>{p.circle_filled(center,4.5,color(c.accent));}
         "sun"=>{p.circle_stroke(center,4.0,st);for i in 0..8{let a=i as f32*std::f32::consts::FRAC_PI_4;line(q(a.cos()*6.0,a.sin()*6.0),q(a.cos()*8.0,a.sin()*8.0));}}
         "moon"=>{p.add(egui::Shape::line(vec![q(2.0,-7.0),q(-4.0,-5.0),q(-7.0,0.0),q(-4.0,5.0),q(1.0,7.0),q(6.0,4.0),q(0.0,3.0),q(-1.0,-2.0),q(2.0,-7.0)],st));}

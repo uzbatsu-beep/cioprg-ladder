@@ -1,5 +1,5 @@
 //! Geometry adapter for the NEXT viewer. Core topology stays unchanged.
-use crate::{document::{Document, Network, source_rows}, engineering::{self,Action,Target}, theme, workspace::Options};
+use crate::{document::{Document, Network, source_rows}, engineering::{self,Action,Target}, theme, workspace::{Options,LadderAlignment}};
 use cioprg_ladder::{instr::{self, Category}, layout::{self, Prim, RungLayout}, model::Program, signals::{self, Kind}, theme::Settings};
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
@@ -258,6 +258,10 @@ impl View {
                 if ui.small_button("+").on_hover_text("Увеличить").clicked(){self.change_zoom(self.zoom+0.15);}
                 if ui.small_button(format!("{}%",(self.zoom*100.0).round() as i32)).on_hover_text("Масштаб 100%").clicked(){self.change_zoom(1.0);}
                 if ui.small_button("−").on_hover_text("Уменьшить").clicked(){self.change_zoom(self.zoom-0.15);}
+                ui.separator();
+                for (alignment,icon,label) in LadderAlignment::ALL.into_iter().rev(){
+                    if theme::toolbar(ui,settings,icon,options.alignment==alignment).on_hover_text(label).clicked(){options.alignment=alignment;self.ladder_x=0.0;}
+                }
             });
         });
         ui.separator();
@@ -274,8 +278,10 @@ impl View {
         let width=(available.x-12.0).max(1.0);
         let split=if options.source{width*options.ratio as f32/100.0}else{width};
         let note_chars=((split/z-20.0)/11.0).floor().max(1.0) as usize;
-        if self.presentation.as_ref().is_none_or(|(rev,o,n,_)|*rev!=doc.revision||*o!=*options||*n!=note_chars){
-            self.presentation=Some((doc.revision,*options,note_chars,Cache::presentation(doc,*options,note_chars)));
+        // Alignment changes only the paint transform, not cached geometry or vertical extent.
+        let geometry_options=Options{alignment:LadderAlignment::Left,..*options};
+        if self.presentation.as_ref().is_none_or(|(rev,o,n,_)|*rev!=doc.revision||*o!=geometry_options||*n!=note_chars){
+            self.presentation=Some((doc.revision,geometry_options,note_chars,Cache::presentation(doc,geometry_options,note_chars)));
         }
         let cache=&self.presentation.as_ref().unwrap().3;
         if cache.entries.is_empty(){ui.weak("Нет сетей Ladder");return false;}
@@ -321,7 +327,7 @@ impl View {
                 let mark=if options.network_notes&&doc.stored_note(&Target::Network(entry.key)).is_some()&&doc.bound_note(entry.key).is_none(){" · [?]"}else{""};
                 let hits=paint_network(&left_painter,left,g,z,settings,entry.key,
                     &format!("{} · сеть {}    LST {}{}",doc.program.sections[entry.key.section].title,rung.index,rung.line,mark),
-                    is_selected,self.picked.as_ref(),self.ladder_x);
+                    is_selected,self.picked.as_ref(),self.ladder_x,options.alignment);
                 if options.source{
                     let code=Rect::from_min_max(pos2(left.right()+4.0,rect.top()),rect.max);
                     let cp=painter.with_clip_rect(code.intersect(painter.clip_rect()));
@@ -413,7 +419,18 @@ fn signal_address(s:&str)->Option<String>{
 fn annotation_color(note:bool,dark:bool)->Color32{
     if note{Color32::from_rgb(if dark{106}else{20},if dark{208}else{112},if dark{157}else{74})}else{Color32::from_rgb(if dark{137}else{30},if dark{188}else{84},if dark{249}else{164})}
 }
-fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Network,title:&str,selected:bool,picked:Option<&Selection>,pan:f32)->Vec<Hit>{
+// Alignment is relative to the Ladder column alone. For overflowing networks
+// start at the left and keep the full extent reachable; short networks do not
+// disappear when a wider network is panned.
+fn horizontal_offset(view_width:f32,content_width:f32,alignment:LadderAlignment,pan:f32)->f32{
+    let free=view_width-content_width;
+    if free>=0.0{
+        match alignment{LadderAlignment::Left=>0.0,LadderAlignment::Center=>free*0.5,LadderAlignment::Right=>free}
+    }else{
+        -pan.clamp(0.0,-free)
+    }
+}
+fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Network,title:&str,selected:bool,picked:Option<&Selection>,pan:f32,alignment:LadderAlignment)->Vec<Hit>{
     let c=theme::colors(settings);
     let wire=theme::color(c.wire);
     let accent=theme::color(c.accent);
@@ -433,7 +450,7 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
     for (n,text) in g.note.iter().enumerate(){
         p.text(rect.left_top()+vec2(10.0*z,(HEADER+4.0+n as f32*ANNO_LINE)*z),Align2::LEFT_TOP,text,FontId::monospace(11.0*z),annotation_color(true,c.dark));
     }
-    let ox=rect.left()+((rect.width()-g.width*z)*0.5).max(0.0)+PAD*z-pan;
+    let ox=rect.left()+horizontal_offset(rect.width(),g.width*z,alignment,pan)+PAD*z;
     let oy=rect.top()+(HEADER+note_h+PAD+g.row_height/2.0)*z;
     debug_assert!(g.ladder_height<=g.height);
     let at=|x:f64,y:f64|pos2(ox+g.x(x)*z,oy+y as f32*g.row_height*z);
@@ -531,6 +548,21 @@ mod tests{
         assert!(g.x(x+w)-g.x(x)>=132.0);
         assert!((g.x(coil)-g.x(x+w)-layout::OUT_GAP as f32).abs()<0.01);
         assert!(g.row_height>=block_height(2)+16.0);
+    }
+    #[test]
+    fn alignment_and_pan_for_different_network_widths(){
+        use LadderAlignment::*;
+        for (mode,offset) in [(Left,0.0),(Center,150.0),(Right,300.0)]{
+            assert_eq!(horizontal_offset(500.0,200.0,mode,80.0),offset);
+            assert_eq!(horizontal_offset(500.0,500.0,mode,80.0),0.0);
+            assert_eq!(horizontal_offset(500.0,700.0,mode,0.0),0.0);
+            assert_eq!(horizontal_offset(500.0,700.0,mode,80.0),-80.0);
+            assert_eq!(horizontal_offset(500.0,700.0,mode,300.0),-200.0);
+        }
+        // Left rails stay aligned even for networks with different widths.
+        assert_eq!(horizontal_offset(500.0,200.0,Left,0.0),horizontal_offset(500.0,350.0,Left,0.0));
+        // Right rails stay aligned at the far edge.
+        assert_eq!(horizontal_offset(500.0,200.0,Right,0.0)+200.0,horizontal_offset(500.0,350.0,Right,0.0)+350.0);
     }
     #[test]
     fn zoom_limits_and_constant_not_signal(){

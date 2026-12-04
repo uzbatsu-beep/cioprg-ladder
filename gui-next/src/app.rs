@@ -166,6 +166,11 @@ impl App{
                 ui.checkbox(&mut self.workspace.navigator,"Навигатор");
                 ui.checkbox(&mut self.workspace.inspector,"Инспектор");
                 ui.checkbox(&mut self.workspace.source,"Исходный код");
+                ui.menu_button("Выравнивание Ladder",|ui|{
+                    for (alignment,_,label) in crate::workspace::LadderAlignment::ALL{
+                        if ui.selectable_value(&mut self.workspace.alignment,alignment,label).clicked(){ui.close();}
+                    }
+                });
                 ui.separator();
                 ui.checkbox(&mut self.workspace.names,"Имена сигналов");
                 ui.checkbox(&mut self.workspace.signal_notes,"Сигнальные комментарии");
@@ -174,7 +179,7 @@ impl App{
             });
             ui.menu_button("Справка",|ui|{
                 if ui.button("Библиотека инструкций").clicked(){self.show_library=true;ui.close();}
-                ui.small("GUI-NEXT.D · 0.16.0-rc.2");
+                ui.small("GUI-NEXT.D · 0.16.0-rc.3");
             });
             ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                 if theme::toolbar(ui,self.settings,"book",false).on_hover_text("Библиотека инструкций (F1)").clicked(){self.show_library=true;}

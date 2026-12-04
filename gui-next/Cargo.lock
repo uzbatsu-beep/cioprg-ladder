@@ -948,7 +948,7 @@ dependencies = [
 
 [[package]]
 name = "ladder-next"
-version = "0.16.0-rc.2"
+version = "0.16.0-rc.3"
 dependencies = [
  "cioprg-ladder",
  "eframe",
