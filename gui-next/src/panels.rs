@@ -43,7 +43,7 @@ pub fn inspector(ui:&mut egui::Ui, doc:&Document, selected:Option<Network>, pick
         }
         if let Some(p)=picked.filter(|p|Some(p.network)==selected){
             if let Some(op)=&p.op{
-                ui.strong(op);
+                if ui.link(op).clicked(){*action=Some(Action::Help(crate::help::catalog::instruction(op),p.parameter));}
                 if let Some(info)=cioprg_ladder::instr::info(op){
                     ui.label(info.title);
                     if let Some(param)=p.parameter.and_then(|n|info.params.get(n)){ui.label(format!("{}: {}",param.name,param.types));}
@@ -81,7 +81,11 @@ pub fn inspector(ui:&mut egui::Ui, doc:&Document, selected:Option<Network>, pick
         for e in &doc.name_errors{ui.colored_label(egui::Color32::from_rgb(210,155,35),e);}
         if doc.warning_count()!=0{
             egui::CollapsingHeader::new(format!("Диагностика ({})",doc.warning_count())).show(ui,|ui|{
-                for warning in doc.program.warnings.iter().chain(doc.index.warnings.iter()){ui.label(warning);}
+                for warning in doc.program.warnings.iter().chain(doc.index.warnings.iter()){
+                    if let Some(code)=crate::help::catalog::code_from_warning(warning){
+                        if ui.link(warning).clicked(){*action=Some(Action::Help(crate::help::catalog::Page::Diagnostic(code.into()),None));}
+                    }else{ui.label(warning);}
+                }
             });
         }
     });

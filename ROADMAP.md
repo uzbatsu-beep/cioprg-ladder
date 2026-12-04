@@ -45,3 +45,5 @@ GN-01–GN-06 и дополнения: см. [GUI-NEXT.md](GUI-NEXT.md).
 Переход не закрывает предыдущие открытые матрицы WB/TB/NC/ES; они включаются в проверку паритета.
 
 GUI-NEXT.D-FIX.01 — PR #16, 0.16.0-rc.2. D-01–03 приняты на Build 47128760920 (34/34), D-04: 10/13 PASS, 3 FAIL. GN-DEF-01–07 согласованы. D-04 и D-06 открыты. Повторить затронутые D-01–04 до D-05; cutover блокируется.
+
+HELP.01 — Engineering Help Center, PR #18, 0.17.0-preview.1. Далее TRACE, COMPARE, WORKSPACE, ANALYTICS/REPORT. GUI-NEXT acceptance и STAB-01E/F остаются открытыми.

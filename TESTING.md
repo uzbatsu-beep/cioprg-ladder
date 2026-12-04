@@ -184,3 +184,5 @@ D-FIX.01: регрессии полного текста/общей высоты
 D-FIX.01 review: source horizontal extent cached at presentation rebuild; clicking a source row preserves vertical viewport. Added auto-name discovery regression with DAT/NAM case variants and priority collision. Geometry core unchanged; repeated locked CI required.
 
 D-FIX.01 CI correction: runs 47260785402 / 47260776557 compiled NEXT, 19/20 tests PASS; actual-case provenance assertion failed on Windows because exists() succeeded for a path with a different spelling. Enumerate directory entries once, retain actual filenames, exact spelling preferred, ambiguous fallback diagnosed. Original assertion retained and expanded to all three sources; added platform-independent exact/fallback/ambiguity test. Replaced deprecated Ui::id with Ui::scope_id. No acceptance checks disabled. Re-run locked Windows CI; target NEXT 21 tests.
+
+HELP.01: tests for catalog coverage, exact/full-text search, context selection and Boolean examples. Manual H-01–06 in HELP.md. No new dependencies; locked Windows CI.
