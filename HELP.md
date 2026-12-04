@@ -24,3 +24,24 @@ Manual QA pending. GUI-NEXT D-04/06/08 remain open.
 Consulted HTML mirrors of [YRC1000](https://www.manualzz.com/doc/84663174/yaskawa-motoman-yrc1000-owner-s-manual), [DX200](https://manualzz.com/doc/84662547/yaskawa-motoman-dx200-concurrent-i-o-owner-s-manual), [DX100 Rev2](https://studylib.net/doc/27476996/dx100---concurrent-io-rev2). §§12.2.10–11 show direct PART 1 → PART 2 and one final END; §§12.2.12 agree on TMR time base and register format in the consulted editions. These are third-party text copies, not authenticated official PDFs. DX100 Rev2 contents stop at ROR before arithmetic flags; BMOV/CMP not listed in that edition, not proof of absence in every DX100 version. PAR-END correction allows the documented boundary only, still checks final END and unexpected boundaries, with three regressions; real 324-network file must be audited again. No actual controller test or blanket compatibility claim. Existing source labels for other parameters remain unverified in full.
 
 Review: original examples use auxiliary relay addresses, AND-STR/OR-STR demonstrate composite conditions. CNT has a dedicated illustrative C/R/Q functional sketch (not exact pendant symbol), because generic renderer does not guarantee its two-input topology. Links to source copies appear in Help. Timing diagrams are discrete teaching sketches, not controller scan models.
+
+## HELP.01.FIX — repeat acceptance
+
+Baseline: Windows build 47274706696, H-01 PASS, H-02 FAIL, H-03 PASS, H-04 FAIL, H-05 FAIL, H-06 PASS, H-07 PASS. Five screenshots show horizontal article layout, hidden content, and a mismatch between highlighted navigation and the rendered SIG-BMOV article. Root cause found in the source: article ScrollArea inherited horizontal layout and was given a minimum rather than a bounded width. The fix introduces a separate vertical article UI, text wrapping, vertical scrolling, same-frame tree navigation, structured article sections, code blocks, and discrete teaching models. No new dependencies, controller access or change to the core parser.
+
+Repeat on Windows NEXT artifact built from the fix head. Do not infer visual acceptance from green CI.
+
+| Check | Acceptance |
+| --- | --- |
+| HF-01 | Quick start, STR, BMOV, SIG-BMOV show separate titles, paragraphs, syntax, parameters and sources; no single-line article. |
+| HF-02 | Resize to 800×600 and larger; drag splitter; scroll to final article section; no article-wide horizontal scroll or clipped prose. |
+| HF-03 | Quick start, Contacts, STR, AND-STR, CNT render original Ladder or explicitly labeled functional sketch; compare source. |
+| HF-04 | Learning examples AND/OR/AND-NOT all input combinations; TMR three steps, CNT three rising edges plus reset priority, PLS rising and PLF falling edges; all offline teaching only. |
+| HF-05 | Internal links change article; external source links visible and open only when clicked. |
+| HF-06 | Select SIG-BMOV → AND-STR → Workspace; article follows, Back/Forward/Home and search remain consistent; old scroll resets. |
+| HF-07 | No repeated opcode prefix in navigation; guide categories and article headings readable. |
+| HF-08 | Repeat in RU and EN, including long articles and code. Original detailed catalog notes/parameter types may remain Russian as explicitly disclosed. |
+| HF-09 | Disconnect network; open --library and view guide, instruction diagrams, timing and interactive examples. |
+| HF-10 | Existing H-01–H-07 plus all automated regression suites; original real-file PAR-END audit remains separate. |
+
+Status: manual QA pending. No public release or merge before review. The source evidence limitations above remain unchanged.
