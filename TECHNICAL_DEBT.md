@@ -15,10 +15,9 @@
 | ENC-01 | legacy-кодировки отложены; NEXT.C показывает ошибки импорта UTF-8 | P2 | 01E |
 | QA-01 | локальный отчёт и smoke; YRC1000 source audit выполнен, повтор на Windows, другие fixtures и D.4 открыты | P2 | 01F |
 | DIAG-01 | структурированные severity/code/span для всех сообщений | P2 | 01C |
-
 | CIO-DEF-01 | CNT/TMR correction merged PR #21; SF-A01–05/07 на частном fixture не завершены, не закрывать до приёмки | P1 | D.3 |
 | CIO-DEF-02 | ImplicitFlagWrite отделён от explicit XREF; профиль YRC1000, нет полного reaching-definition/scan model, покрытие и источники требуют проверки SF-A06 | P2 | D.3 / TRACE |
-| QA-02 | NEXT smoke в build.yml принимает exit 1 и проверяет только три строки; не гарантирует итог PASS, stateful boundaries, warnings, ambiguous provenance. Ужесточить положительный smoke и отдельно тестировать ожидаемые диагностические случаи | P1 | до D.08 |
+| QA-02 | NEXT smoke в build.yml принимает exit 1 и проверяет только три строки; не гарантирует итог PASS, stateful boundaries, warnings, ambiguous provenance. Ужесточить положительный smoke и отдельно тестировать ожидаемые диагностические случаи | P1 | до D-08 |
 | QA-03 | ignored real_cio_structure закрепляет старый архивный эталон 322/863; после CNT fix требует того же файла и независимого эталона, не заменять текущим 323/867 | P2 | D.3 |
 | NOTES-02 | после объединения CNT/OUT изменяются ключи и fingerprint сетевых notes; возможны orphan/unbound. Резервная копия, сравнение bound/total и ручная сверка; не перепривязывать автоматически | P1 | SF-A05 |
 | CI-02 | runner warning: actions/checkout@v4 и upload-artifact@v4 используют устаревший Node 20; runner принудительно Node 24. Обновить отдельно после проверки совместимости; не блокирует текущий PASS | P3 | maintenance |
