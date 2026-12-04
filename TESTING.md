@@ -180,3 +180,5 @@ C control review: standalone SVG now has xmlns, internal styles, white backgroun
 PR #15 CI correction: both runs 47100459847 and 47100426321 failed in NEXT compilation; legacy Windows job passed. Fixed Rust comparison with negative literal and replaced unavailable raw_scroll_delta with egui 0.38 documented InputState::zoom_delta() for Ctrl+wheel over Ladder. Existing tests and acceptance smoke unchanged. Visual Ctrl+wheel behavior remains D-02 manual QA. Repeat Windows CI before merge.
 
 D-FIX.01: регрессии полного текста/общей высоты, видимого диапазона, отключения аннотаций, Unicode wrap и workspace options. GUI-проверки FX-01–08 в ACCEPTANCE-NEXT.md. PAR-END сохраняется до выяснения структуры оригинала. CI не заменяет ручное сравнение. Нет новых зависимостей.
+
+D-FIX.01 review: source horizontal extent cached at presentation rebuild; clicking a source row preserves vertical viewport. Added auto-name discovery regression with DAT/NAM case variants and priority collision. Geometry core unchanged; repeated locked CI required.

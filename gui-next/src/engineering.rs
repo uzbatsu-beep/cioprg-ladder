@@ -7,7 +7,7 @@ use std::{io::{self,Write},path::{Path,PathBuf}};
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum Target { Network(Network), Signal(String) }
 #[derive(Clone,Debug)]
-pub enum Action { Jump(Network,usize), SearchHit(usize), SelectSignal(String), Search(String), Edit(Target) }
+pub enum Action { Jump(Network,usize), Source(Network,usize), SearchHit(usize), SelectSignal(String), Search(String), Edit(Target) }
 
 pub fn menu(ui:&mut egui::Ui, target:Target, action:&mut Option<Action>) {
     if ui.button("Комментарий…").clicked(){*action=Some(Action::Edit(target.clone()));ui.close();}
@@ -198,6 +198,22 @@ pub fn note_read(path:&Path)->(Notes,Option<String>){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn automatically_loads_case_variants_and_preserves_priorities(){
+        let dir=std::env::temp_dir().join(format!("ladder-next-autonames-{}",std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path=dir.join("CIOPRG.LST");
+        std::fs::write(dir.join("ioname.dat"),"/IONAME\n//IN\nFirst,B,C,D\n").unwrap();
+        std::fs::write(dir.join("iomname.dat"),"/IOMNAME\n//NAME\nRegister zero\n").unwrap();
+        std::fs::write(dir.join("CIOPRG.NAM"),"///00010\nOverride,Long name\n").unwrap();
+        let (names,errors)=auto_names(&path);
+        assert!(errors.is_empty(),"{errors:?}");
+        assert_eq!(names.short("#00010"),Some("Override"));
+        assert_eq!(names.short("#00011"),Some("B"));
+        assert_eq!(names.short("M0"),Some("Register zero"));
+        assert!(name_summary(&names).contains("CIOPRG.NAM: 1"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn history_discards_forward_branch(){
         let a=Location{network:Network{section:0,offset:0},line:Some(10)};

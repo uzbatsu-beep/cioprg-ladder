@@ -83,7 +83,7 @@ impl Geometry {
             let get=|addr:&str|doc.map_or_else(Vec::new,|(d,_)|annotations(d,addr,o));
             let rows=match prim {
                 Prim::Contact{x,label,..}|Prim::Coil{x,label,..}=>{
-                    let width=if matches!(prim,Prim::Contact{..}){CONTACT}else{COIL} as f64;
+                    let width=(if matches!(prim,Prim::Contact{..}){CONTACT}else{COIL}) as f64;
                     let rows=get(label);
                     expansions.push(Expansion{end:x+width,extra:(annotation_width(&rows)-width).max(0.0)});
                     if !rows.is_empty(){row_height=row_height.max(2.0*(32.0+ANNO_LINE*rows.len() as f32)+8.0);}
@@ -126,6 +126,7 @@ pub struct Cache {
     entries: Vec<Entry>,
     starts: Vec<f32>, // unscaled cumulative heights, final entry = total
     width:f32,
+    source_width:f32,
 }
 impl Cache {
     pub fn new(program:&Program)->Self {
@@ -140,7 +141,7 @@ impl Cache {
                 entries.push(Entry{key:Network{section,offset},geometry});
             }
         }
-        Self{entries,starts,width}
+        Self{entries,starts,width,source_width:0.0}
     }
     fn presentation(doc:&Document,o:Options,note_chars:usize)->Self{
         let mut entries=Vec::new();let mut starts=vec![0.0];let mut width=0.0_f32;
@@ -150,7 +151,8 @@ impl Cache {
             starts.push(starts.last().copied().unwrap_or(0.0)+geometry.height+GAP);
             entries.push(Entry{key:e.key,geometry});
         }
-        Self{entries,starts,width}
+        let source_width=entries.iter().flat_map(|e|e.geometry.source.iter()).map(|(_,s,_)|s.chars().count() as f32*9.0+54.0).fold(0.0,f32::max);
+        Self{entries,starts,width,source_width}
     }
     fn position(&self,key:Network)->Option<usize>{
         self.entries.binary_search_by_key(&(key.section,key.offset),|e|(e.key.section,e.key.offset)).ok()
@@ -245,6 +247,7 @@ impl View {
     fn change_zoom(&mut self,v:f32){self.zoom=v.clamp(0.4,2.5);self.jump=true;}
     pub fn zoom_by(&mut self,delta:f32){self.change_zoom(self.zoom+delta);}
     pub fn zoom_reset(&mut self){self.change_zoom(1.0);}
+    pub fn keep_viewport(&mut self){self.jump=false;}
     pub fn show(&mut self,ui:&mut egui::Ui,doc:&Document,selected:&mut Option<Network>,settings:Settings,options:&mut Options,source_line:Option<usize>,action:&mut Option<Action>)->bool{
         let previous=*selected;
         ui.horizontal(|ui|{
@@ -270,7 +273,7 @@ impl View {
         // Shared vertical extent. Each horizontal column has its own clip and offset.
         let width=(available.x-12.0).max(1.0);
         let split=if options.source{width*options.ratio as f32/100.0}else{width};
-        let note_chars=((split/z-20.0)/11.0).floor().max(8.0) as usize;
+        let note_chars=((split/z-20.0)/11.0).floor().max(1.0) as usize;
         if self.presentation.as_ref().is_none_or(|(rev,o,n,_)|*rev!=doc.revision||*o!=*options||*n!=note_chars){
             self.presentation=Some((doc.revision,*options,note_chars,Cache::presentation(doc,*options,note_chars)));
         }
@@ -281,7 +284,7 @@ impl View {
         let content_w=if feed{cache.width}else{cache.entries[chosen].geometry.width}*z;
         let max_x=(content_w-split).max(0.0);
         let code_w=if options.source{width-split-4.0}else{0.0};
-        let max_code=if options.source{cache.entries.iter().flat_map(|e|e.geometry.source.iter()).map(|(_,s,_)|s.chars().count() as f32*9.0*z+54.0*z).fold(0.0,f32::max)-code_w}else{0.0};
+        let max_code=if options.source{cache.source_width*z-code_w}else{0.0};
         self.ladder_x=self.ladder_x.clamp(0.0,max_x);
         self.source_x=self.source_x.clamp(0.0,max_code.max(0.0));
         if max_x>0.0||max_code>0.0{
@@ -342,7 +345,7 @@ impl View {
                         let mr=rp.text(origin,Align2::LEFT_CENTER,mnemonic,font.clone(),category_color(op,c.dark));
                         rp.text(pos2(mr.right(),origin.y),Align2::LEFT_CENTER,tail,font,theme::color(c.text));
                         if !right&&click.is_some_and(|p|row.contains(p)&&cp.clip_rect().contains(p)){
-                            *action=Some(Action::Jump(entry.key,*line));
+                            *action=Some(Action::Source(entry.key,*line));
                         }
                     }
                     cp.line_segment([code.left_bottom(),code.right_bottom()],Stroke::new(1.0,theme::color(c.line)));

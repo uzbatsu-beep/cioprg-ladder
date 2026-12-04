@@ -96,6 +96,7 @@ impl App{
     fn action(&mut self,action:Action){
         match action{
             Action::Jump(key,line)=>{self.jump(key,Some(line));self.record();}
+            Action::Source(key,line)=>{self.signal=None;self.jump(key,Some(line));self.ladder.keep_viewport();self.record();}
             Action::SearchHit(i)=>self.select_hit(i),
             Action::SelectSignal(addr)=>{self.signal=Some(addr);self.workspace.inspector=true;}
             Action::Search(query)=>{self.query=query;self.find();}
