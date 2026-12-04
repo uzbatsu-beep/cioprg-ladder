@@ -7,20 +7,21 @@ use cioprg_ladder::{instr,theme::Settings};
 use eframe::egui;
 pub struct Help{
     current:Page,param:Option<usize>,history:Vec<(Page,Option<usize>)>,pos:usize,
-    query:String,en:bool,rows:Vec<search::Item>,width:f32,op:usize,a:bool,b:bool,scroll_reset:bool,
+    query:String,en:bool,rows:Vec<search::Item>,width:f32,op:usize,a:bool,b:bool,scroll_reset:bool,steps:examples::Steps,step_input:bool,step_reset:bool,step_out:bool,
 }
 impl Default for Help{
-    fn default()->Self{Self{current:Page::Topic("home"),param:None,history:vec![(Page::Topic("home"),None)],pos:0,query:String::new(),en:false,rows:search::items(false),width:235.0,op:0,a:true,b:false,scroll_reset:true}}
+    fn default()->Self{Self{current:Page::Topic("home"),param:None,history:vec![(Page::Topic("home"),None)],pos:0,query:String::new(),en:false,rows:search::items(false),width:235.0,op:0,a:true,b:false,scroll_reset:true,steps:examples::Steps::default(),step_input:false,step_reset:false,step_out:false}}
 }
 impl Help{
     pub fn open(&mut self,page:Page,param:Option<usize>){
         if self.current!=page||self.param!=param{
             self.history.truncate(self.pos+1);self.history.push((page.clone(),param));
             if self.history.len()>128{self.history.remove(0);}
-            self.pos=self.history.len()-1;self.current=page;self.param=param;self.scroll_reset=true;
+            self.pos=self.history.len()-1;self.current=page;self.param=param;self.reset_article();
         }
     }
-    fn step(&mut self,forward:bool){if forward&&self.pos+1<self.history.len(){self.pos+=1;}else if !forward&&self.pos>0{self.pos-=1;}else{return;}let(p,n)=self.history[self.pos].clone();self.current=p;self.param=n;self.scroll_reset=true;}
+    fn step(&mut self,forward:bool){if forward&&self.pos+1<self.history.len(){self.pos+=1;}else if !forward&&self.pos>0{self.pos-=1;}else{return;}let(p,n)=self.history[self.pos].clone();self.current=p;self.param=n;self.reset_article();}
+    fn reset_article(&mut self){self.scroll_reset=true;self.steps=examples::Steps::default();self.step_input=false;self.step_reset=false;self.step_out=false;}
     pub fn show(&mut self,ctx:&egui::Context,visible:&mut bool,settings:Settings){
         let mut next=None;
         egui::Window::new("Engineering Help Center").open(visible).default_size([880.0,620.0]).resizable(true).show(ctx,|ui|{
@@ -38,6 +39,7 @@ impl Help{
             ui.horizontal_top(|ui|{
                 ui.allocate_ui_with_layout(egui::vec2(width,size.y.max(1.0)),egui::Layout::top_down(egui::Align::Min),|ui|{
                     ui.set_width(width);
+                    ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Wrap);
                     egui::ScrollArea::vertical().id_salt("help-tree").show(ui,|ui|{
                         let found=search::find(&self.rows,&self.query);
                         if found.is_empty(){ui.weak(if self.en{"No results"}else{"Нет совпадений"});}
@@ -58,8 +60,9 @@ impl Help{
                 ui.painter().rect_filled(rect,0.0,crate::theme::color(crate::theme::colors(settings).line));
                 if response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal).dragged(){self.width=(self.width+ctx.input(|i|i.pointer.delta().x)).clamp(150.0,420.0);}
                 // Apply tree/toolbar navigation before drawing the article.
-                if let Some(p)=next.take(){self.open(p,None);}
-                let article_size=ui.available_size().max(egui::vec2(1.0,1.0));
+                if let Some(p)=next.take(){self.open(p,None);ctx.request_repaint();}
+                let remaining=ui.available_size();
+                let article_size=egui::vec2(remaining.x.max(1.0),remaining.y.max(1.0));
                 ui.allocate_ui_with_layout(article_size,egui::Layout::top_down(egui::Align::Min),|ui|{
                     ui.set_width(article_size.x);
                     ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Wrap);
@@ -127,9 +130,10 @@ impl Help{
                 if matches!(op.as_str(),"GSTR"|"GOUT"|"GRP"){ui.small(if self.en{"Paired instructions; graphical representation GRP. Byte base ends in 0."}else{"Парные инструкции; графически GRP. Начало байта заканчивается на 0."});}
                 if let Some(s)=examples::sample(&op){examples::show(ui,&s,settings,self.en);}else{
                     ui.label(if self.en{"Section marker: no standalone Ladder symbol."}else{"Маркер секции: отдельного графического символа Ladder нет."});
-                    if matches!(op.as_str(),"PART"|"END"){ui.monospace("PART 1\n... System Ladder ...\nPART 2\n... User Ladder ...\nEND");}
+                    if matches!(op.as_str(),"PART"|"END"){code_block(ui,"PART 1\n... System Ladder ...\nPART 2\n... User Ladder ...\nEND");}
                 }
                 examples::timing(ui,&op,settings,self.en);
+                examples::step_demo(ui,&op,&mut self.steps,&mut self.step_input,&mut self.step_reset,&mut self.step_out,self.en);
                 ui.separator();ui.strong(if self.en{"Sources and evidence"}else{"Источники и достоверность"});ui.small(i.source);
                 ui.small(if self.en{"Existing YRC1000 catalog; R12 contents cross-checked, full parameter/revision review pending."}else{"Существующий справочник YRC1000; сверено оглавление R12, полная сверка параметров и редакций ожидается."});
                 ui.hyperlink_to("YRC1000 Concurrent I/O R12",catalog::MANUAL);
@@ -157,14 +161,14 @@ fn guide_body(ui:&mut egui::Ui,id:&str,body:&str,en:bool){
         code_block(ui,commands);
         ui.label(notes);
     }else if id=="keys"{
-        egui::Grid::new("help-keys").num_columns(2).striped(true).show(ui,|ui|{
-            for item in body.split(';'){
-                let item=item.trim();
+        for item in body.split(';'){
+            let item=item.trim();
+            ui.horizontal_wrapped(|ui|{
                 let pair=if en{item.split_once(' ')}else{item.split_once(" — ")};
-                if let Some((key,desc))=pair{ui.monospace(key);ui.label(desc);ui.end_row();}
-                else{ui.label(item);ui.end_row();}
-            }
-        });
+                if let Some((key,desc))=pair{ui.strong(key);ui.label(desc);}
+                else{ui.label(item);}
+            });
+        }
     }else{
         // Preserve source wording; separate sentences without splitting file extensions.
         let parts:Vec<_>=body.split(". ").collect();
