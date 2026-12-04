@@ -173,7 +173,7 @@ impl Cache {
             let Some(r)=p.sections.get(entry.key.section).and_then(|s|s.rungs.get(entry.key.offset))else{a.invalid+=1;continue};
             if !g.width.is_finite()||!g.height.is_finite()||g.width<=0.0||g.height<=0.0{a.invalid+=1;}
             let mut expected_contacts=Vec::new();
-            if let Some(c)=&r.cond{c.contacts(&mut expected_contacts);}
+            for (c,_) in r.conditions(){c.contacts(&mut expected_contacts);}
             let contacts=g.raw.prims.iter().filter(|v|matches!(v,Prim::Contact{..})).count();
             let outputs=g.raw.prims.iter().filter(|v|matches!(v,Prim::Coil{..}|Prim::Box{..})).count();
             if contacts!=expected_contacts.len()||outputs!=r.outputs().count(){a.invalid+=1;}
@@ -389,7 +389,7 @@ fn primitive_line(rung:&cioprg_ladder::Rung,prims:&[Prim],i:usize,param:Option<u
     match p{
         Prim::Contact{..}=>{
             let drawn:Vec<_>=prims.iter().filter_map(|p|if let Prim::Contact{label,negated,..}=p{Some((label,*negated))}else{None}).collect();
-            let source:Vec<_>=rung.condition_instrs.iter().filter(|s|matches!(s.op.as_str(),"STR"|"STR-NOT"|"AND"|"AND-NOT"|"OR"|"OR-NOT")).collect();
+            let source:Vec<_>=rung.all_condition_instrs().filter(|s|matches!(s.op.as_str(),"STR"|"STR-NOT"|"AND"|"AND-NOT"|"OR"|"OR-NOT")).collect();
             if drawn.len()!=source.len()||!drawn.iter().zip(&source).all(|((a,n),s)|s.args.first()==Some(*a)&&s.op.ends_with("-NOT")==*n){return None;}
             let ordinal=prims[..i].iter().filter(|p|matches!(p,Prim::Contact{..})).count();
             source.get(ordinal).map(|s|s.line)
@@ -507,15 +507,23 @@ fn paint_network(p:&Painter,rect:Rect,g:&Geometry,z:f32,settings:Settings,key:Ne
                 p.text(pos2(mid,a.y-18.0*z),Align2::CENTER_BOTTOM,label,font.clone(),if is_picked(i){accent}else{text});
                 hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:signal_address(label),op:None,line:None}});
             }
-            Prim::Box{x,y,w,op,args,tip,..}=>{
+            Prim::Box{x,y,w,op,args,tip,reset_row,..}=>{
                 let a=at(*x,*y);let b=at(*x+*w,*y);let h=annotated_block_height(anno)*z;
-                let r=Rect::from_min_max(pos2(a.x,a.y-h/2.0),pos2(b.x,a.y+h/2.0));
+                let r=Rect::from_min_max(pos2(a.x,a.y-h/2.0),pos2(b.x,a.y+h/2.0+reset_row.unwrap_or(0.0) as f32*g.row_height*z));
                 let cat=category_color(op,c.dark);
                 p.rect_filled(r,4.0,panel);
                 p.rect_stroke(r,4.0,Stroke::new(if is_picked(i){2.0}else{1.0},if is_picked(i){accent}else{cat}),StrokeKind::Inside);
                 let title=Rect::from_min_size(r.min+vec2(z,z),vec2((r.width()-2.0*z).max(0.0),24.0*z));
                 p.rect_filled(title,2.0,theme::color(c.header));
                 p.text(title.center(),Align2::CENTER_CENTER,op,FontId::proportional(13.0*z),cat);
+                if let Some(reset)=reset_row{
+                    let reset_at=at(*x,*y+*reset);
+                    p.text(a-vec2(3.0*z,4.0*z),Align2::RIGHT_BOTTOM,"C",FontId::monospace(11.0*z),cat);
+                    p.text(reset_at-vec2(3.0*z,4.0*z),Align2::RIGHT_BOTTOM,"R",FontId::monospace(11.0*z),cat);
+                }
+                if matches!(op.as_str(),"CNT"|"TMR"){
+                    p.text(b+vec2(3.0*z,-4.0*z),Align2::LEFT_BOTTOM,"Q",FontId::monospace(11.0*z),cat);
+                }
                 hits.push(Hit{rect:r,selection:Selection{network:key,primitive:i,parameter:None,address:None,op:Some(op.clone()),line:None}});
                 let mut offset=26.0;
                 for (n,arg) in args.iter().enumerate(){
