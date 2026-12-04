@@ -4,7 +4,7 @@
 
 [![Windows Preview](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml/badge.svg)](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> ⚠️ Текущий NEXT-кандидат 0.17.0-preview.1, ядро/Legacy 0.15.9; PR #21 merged, D.3–D.5 не завершены. Не использовать как единственный источник для изменения логики реального контроллера. Неполный разбор явно помечается. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+> ⚠️ GUI-NEXT 0.17.0-preview.1 — основной интерфейс согласно CO-01–07; ядро/Legacy 0.15.9. D.1–D.4 приняты владельцем, cutover вступает в силу после принятия заключительного PR. Не использовать как единственный источник для изменения логики реального контроллера. Неполный разбор явно помечается. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 ## 🧩 Назначение
 
@@ -20,7 +20,8 @@ flowchart LR
  B --> C["Builder / дерево условий"]
  C --> D["Signal Index"]
  C --> E["Layout"]
- E --> F["Win32 GUI"]
+ E --> F["GUI-NEXT — основной"]
+ E --> L["Win32 — Legacy"]
  E --> G["HTML / SVG"]
  D --> F
  C --> H["CLI / Check"]
@@ -28,15 +29,16 @@ flowchart LR
 
 ## 📦 Скачать Windows x64
 
-- [Preview: GitHub Actions](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) — выбрать успешный запуск, скачать артефакт Windows-Preview, распаковать вложенный ZIP.
+- [Preview: GitHub Actions](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) — выбрать успешный запуск, скачать основной артефакт `Windows-NEXT-Preview-<version>-<sha>`, распаковать вложенный ZIP.
 - [Публичные релизы](https://github.com/uzbatsu-beep/cioprg-ladder/releases) — только после приёмки.
-- ZIP содержит ladder.exe, ladder-gui.exe, документацию, синтетические примеры, BUILD.txt. Рядом публикуется SHA-256.
+- Основной ZIP: `ladder-next.exe`, `ladder.exe`, документация, синтетические примеры, BUILD.txt (`role=primary`), SHA-256.
+- Дополнительный `Windows-Preview-<version>-<sha>`: `ladder-gui.exe` (Legacy) и CLI, `role=legacy`. Имя артефакта сохранено для совместимости.
 - Инструкция: [RELEASE.md](RELEASE.md).
 
 ## 🚀 Быстрый старт
 
 ```powershell
-.\ladder-gui.exe samples/demo.lst
+.\ladder-next.exe samples/demo.lst
 .\ladder.exe check samples/demo.lst
 .\ladder.exe selftest samples/demo.lst
 .\ladder.exe build samples/demo.lst -o demo-preview.html
@@ -75,16 +77,18 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 
 MIT. Оригинальный проект: [martyrartem-ai/cioprg-ladder](https://github.com/martyrartem-ai/cioprg-ladder). Исходное уведомление об авторских правах сохранено в LICENSE. Это независимый fork; не официальный продукт YASKAWA.
 
-## Оформление Windows GUI
+## Оформление Windows GUI (Legacy)
 
 В правой части меню: палитра Blue/Cyan/Teal/Amber/Violet/Neutral, меню «Тема» (Светлая / Тёмная / Как в Windows) и кнопка быстрого переключения ☀/☾. Тема и палитра независимы. Настройки сохраняются в `%LOCALAPPDATA%\cioprg-ladder\appearance.conf`. По умолчанию Classic Light + Blue. Оформление не означает состояние сигналов контроллера. Нативные меню, скроллбары и общие системные диалоги остаются оформленными ОС; поддерживаемый DWM меняет заголовок окна. HTML-экспорт не изменён.
 
-## GUI-NEXT (экспериментальная сборка)
+## GUI-NEXT (основной интерфейс)
 
-Отдельный пакет `gui-next/` на egui/eframe 0.38, Glow-first. `ladder-next.exe` — новый интерфейс для поэтапной приёмки; `ladder-gui.exe` остаётся штатным просмотрщиком. См. [GUI-NEXT.md](GUI-NEXT.md). Не считать экспериментальный GUI функционально эквивалентным Win32 до GUI-NEXT.D.
+Отдельный пакет `gui-next/` на egui/eframe 0.38, Glow-first. `ladder-next.exe` — основной интерфейс; `ladder-gui.exe` — временный Legacy для совместимости и критических исправлений. См. [GUI-NEXT.md](GUI-NEXT.md). Новые функции развиваются в NEXT и общем ядре.
 
-GUI-NEXT.C: инженерные комментарии и импорт имён, поиск name:/note:, Cross Reference и история переходов, экспорт CSV/HTML/SVG. Экспорт не заменяет существующие файлы; исходный CIOPRG.LST только читается. Ручная приёмка и полный паритет в D.
+GUI-NEXT.C: инженерные комментарии и импорт имён, поиск name:/note:, Cross Reference и история переходов, экспорт CSV/HTML/SVG. Экспорт не заменяет существующие файлы; исходный CIOPRG.LST только читается. Согласованный функциональный объём D.1–D.4 принят. Не заявляется универсальная совместимость контроллеров.
 
-GUI-NEXT.D: локальная приёмка и инструкции `--audit` — [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md). Кандидат RC не означает подтверждённый паритет. Legacy остаётся до D-08.
+GUI-NEXT.D: локальная приёмка и инструкции `--audit` — [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md). Принятая область: испытанный YRC1000 fixture; DX100/DX200 не подтверждены. Legacy остаётся до отдельного решения об удалении.
 
 HELP.01: F1 / книга — встроенная автономная справка, статьи, диагностика и примеры. См. [HELP.md](HELP.md).
+
+При переходе распаковывать в новый каталог, сохранять существующие workspace/appearance настройки и резервную копию `.notes.tsv`. Не редактировать один sidecar одновременно из двух процессов; Legacy не предназначен для параллельного редактирования. Публичный релиз отдельно согласуется.

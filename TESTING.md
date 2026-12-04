@@ -196,9 +196,13 @@ HELP follow-up: synthetic examples use auxiliary relay addresses; CNT two-input 
 - Ошибочные старые тесты CNT обновлены согласно двухвходовой модели, не отключены. Исправлен синтетический demo.lst: добавлен отсутствовавший Reset, эталон 15 сетей/42 инструкции (PART 1 10, PART 2 5); проверять нулевые warnings, roundtrip и границы. Не менять производственные LST.
 - Положительные и отрицательные тесты CNT, вложенные C/R, exact provenance, separate flag effects и независимый oracle с намеренно повреждённой моделью. Boolean replay не проверяет скан и не заменяет независимую проверку.
 - CI PR 47320794689: Debug 103 PASS / 1 ignored, Release 103 PASS / 1 ignored, NEXT 33 PASS; три отчёта smoke PASS, 0 warnings/findings. Старый ignored fixture не зачтён.
-- Текущий smoke не является строгим gate итогового статуса отчёта (см. QA-02). Перед D-08 проверить итог PASS, warnings, stateful findings, geometry/provenance и привязки notes.
+- Исторический smoke PR #21 не являлся строгим gate; QA-02 исправлен PR #23. Перед D-08 проверить итог PASS, warnings, stateful findings, geometry/provenance и привязки notes.
 - Ручные результаты, GD и SF-A01–07 — только в [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md). D.4: повторяемые замеры автоматизировать, GUI lifecycle и визуальные свойства проверять вручную.
 
 ## QA-02 — строгий NEXT Acceptance Smoke
 
 В существующем Windows workflow положительные samples (`demo`, `timer`, `messages`) должны вернуть exit 0 и полный PASS; проверяются точные строки отчёта, равенство coverage/replay, ожидаемое число CNT/TMR (3/1/0), отсутствие findings, warnings, ошибок provenance/геометрии/поиска и orphan notes. Отдельный временный синтетический файл содержит корректную сеть и CNT без Reset: exit 1, PAR-CNT, ненулевые stateful findings и REVIEW REQUIRED обязательны. Ошибка ввода/вывода (exit 2) не считается ожидаемой диагностикой. Отчёты печатаются в CI до проверки статуса. Новых зависимостей нет. Успешный CI необходим для закрытия QA-02, не является ручной SF-приёмкой.
+
+## D-CUTOVER
+
+QA-02 accepted (PR #23 main CI 47356220153). SF 7/7 и SP 9/9 приняты владельцем на 47344841308, raw STAB/metrics не приложены; подробности в ACCEPTANCE-NEXT.md. CT-09 проверяет основной ZIP (SHA256, BUILD.txt role=primary/sha/run/target, наличие NEXT/CLI/docs/samples, отсутствие Legacy GUI, запуск извлечённых CLI check и NEXT --audit), прежний Legacy ZIP и строгий smoke. Не изменять ранее принятый runtime и не отключать тесты. Не считать CI доказательством полной совместимости всех контроллеров.

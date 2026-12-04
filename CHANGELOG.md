@@ -1,3 +1,9 @@
+## Unreleased — GUI-NEXT.D-CUTOVER (CO-01–07)
+
+- GUI-NEXT основной после CI/merge, Win32 временный Legacy; основной Windows NEXT Preview содержит CLI и актуальную документацию, проверяется содержимое ZIP и извлечённые бинарники. Старый пакет сохранён.
+- QA-02 закрыт (PR #23); SF-A01–07 и SP-01–09 приняты владельцем на Build 47344841308. Ограничения совместимости и baseline задокументированы.
+- Нет изменений runtime, форматов, настроек, версий или зависимостей. Публичный релиз не выполняется. Следующий этап — TRACE.
+
 ## Unreleased — GUI-NEXT.D-FIX.02 (PR #21, merged 2026-12-04)
 
 - CNT: отдельные входы C/R, OUT от Q в одной сети, provenance обоих входов; TMR completion state. Общий renderer NEXT/Win32/SVG/HTML и Help.
