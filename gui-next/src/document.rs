@@ -117,8 +117,11 @@ mod tests {
     #[test]
     fn load_and_navigate_demo() {
         let d = demo();
-        assert_eq!(d.program.rung_count(), 16);
-        assert_eq!(d.program.instr_count(), 41);
+        assert_eq!(d.program.rung_count(), 15);
+        assert_eq!(d.program.instr_count(), 42);
+        assert!(d.program.warnings.is_empty());
+        assert!(cioprg_ladder::check::roundtrip(&d.program).ok());
+        assert!(cioprg_ladder::check::stateful_boundaries(&d.program).findings.is_empty());
         let key = d.first().unwrap();
         assert_eq!(d.rung(key).unwrap().index, 1);
         assert!(d.rung(Network{section:usize::MAX,offset:0}).is_none());
