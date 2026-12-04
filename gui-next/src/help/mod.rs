@@ -93,9 +93,13 @@ impl Help{
                 }
                 for n in i.notes{ui.label(*n);}
                 if self.en{ui.small("Parameter types and detailed notes may retain the original Russian wording.");}
+                if matches!(op.as_str(),"BMOV"|"CMP"){ui.weak(if self.en{"Not listed in the consulted DX100 Rev2 chapter 12 contents; do not assume availability."}else{"Не перечислены в главе 12 изученной редакции DX100 Rev2; доступность не считать подтверждённой."});}
                 if op=="OUT-NOT"{ui.weak(if self.en{"Catalog entry; independent manual confirmation pending."}else{"Запись текущего справочника; независимое подтверждение руководством ожидается."});}
                 if matches!(op.as_str(),"GSTR"|"GOUT"|"GRP"){ui.small(if self.en{"Paired instructions; graphical representation GRP. Byte base ends in 0."}else{"Парные инструкции; графически GRP. Начало байта заканчивается на 0."});}
-                if let Some(s)=examples::sample(&op){examples::show(ui,&s,settings,self.en);}else{ui.label(if self.en{"Section marker: no standalone Ladder symbol."}else{"Маркер секции: отдельного графического символа Ladder нет."});}
+                if let Some(s)=examples::sample(&op){examples::show(ui,&s,settings,self.en);}else{
+                    ui.label(if self.en{"Section marker: no standalone Ladder symbol."}else{"Маркер секции: отдельного графического символа Ladder нет."});
+                    if matches!(op.as_str(),"PART"|"END"){ui.monospace("PART 1\n... System Ladder ...\nPART 2\n... User Ladder ...\nEND");}
+                }
                 examples::timing(ui,&op,settings,self.en);
                 ui.separator();ui.small(i.source);
                 ui.small(if self.en{"Existing YRC1000 catalog; R12 contents cross-checked, full parameter/revision review pending."}else{"Существующий справочник YRC1000; сверено оглавление R12, полная сверка параметров и редакций ожидается."});

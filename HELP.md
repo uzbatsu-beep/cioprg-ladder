@@ -18,3 +18,7 @@ H-04 synthetic examples, graphics, timing TMR/CNT/PLS/PLF, interactive AND/OR/AN
 H-05 user guide, formats, export, CLI, keys, diagnostics, offline startup.
 H-06 regression of Ladder and source synchronization, comments, workspace settings, search, legacy CLI.
 Manual QA pending. GUI-NEXT D-04/06/08 remain open.
+
+## Additional source checks and parser correction
+
+Consulted HTML mirrors of [YRC1000](https://www.manualzz.com/doc/84663174/yaskawa-motoman-yrc1000-owner-s-manual), [DX200](https://manualzz.com/doc/84662547/yaskawa-motoman-dx200-concurrent-i-o-owner-s-manual), [DX100 Rev2](https://studylib.net/doc/27476996/dx100---concurrent-io-rev2). §§12.2.10–11 show direct PART 1 → PART 2 and one final END; §§12.2.12 agree on TMR time base and register format in the consulted editions. These are third-party text copies, not authenticated official PDFs. DX100 Rev2 contents stop at ROR before arithmetic flags; BMOV/CMP not listed in that edition, not proof of absence in every DX100 version. PAR-END correction allows the documented boundary only, still checks final END and unexpected boundaries, with three regressions; real 324-network file must be audited again. No actual controller test or blanket compatibility claim. Existing source labels for other parameters remain unverified in full.
