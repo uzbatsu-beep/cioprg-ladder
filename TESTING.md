@@ -206,3 +206,7 @@ HELP follow-up: synthetic examples use auxiliary relay addresses; CNT two-input 
 ## D-CUTOVER
 
 QA-02 accepted (PR #23 main CI 47356220153). SF 7/7 и SP 9/9 приняты владельцем на 47344841308, raw STAB/metrics не приложены; подробности в ACCEPTANCE-NEXT.md. CT-09 проверяет основной ZIP (SHA256, BUILD.txt role=primary/sha/run/target, наличие NEXT/CLI/docs/samples, отсутствие Legacy GUI, запуск извлечённых CLI check и NEXT --audit), прежний Legacy ZIP и строгий smoke. Не изменять ранее принятый runtime и не отключать тесты. Не считать CI доказательством полной совместимости всех контроллеров.
+
+## TRACE.01
+
+TE-A01–12 implemented as integration tests in tests/trace.rs. Run cargo test --locked --test trace plus existing full Windows Debug/Release and NEXT/QA-02/package checks. Tests verify negative paths, invalid model boundaries and preservation of AST/XREF, not only graph counts. Status pending CI; no production fixtures uploaded. See TRACE.md.

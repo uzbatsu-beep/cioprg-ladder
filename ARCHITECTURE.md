@@ -44,3 +44,7 @@ flowchart TD
 ## Диагностика
 
 Новые проверки имеют префикс ERROR и код PAR/SIG; часть исходных предупреждений ещё строковые. Check консервативно считает их ошибками, кроме известного предупреждения о неполном регистре BMOV. Строго типизированный диагностический контракт остаётся задачей развития.
+
+## TRACE.01
+
+New dependency module src/trace/{mod,builder,query}.rs: existing Program/Expr and instruction roles → graph with signal/operation/expression/state nodes → bounded directional queries/SCC. No use of Out::writes as semantic authority; no changes to parser, XREF or existing GUI. See [TRACE.md](TRACE.md) for source provenance, partial coverage, word roots and profile contract.
