@@ -112,3 +112,51 @@ pub fn roundtrip(p: &Program) -> RoundTrip {
         mismatches,
     }
 }
+
+/// Independent structural oracle for the documented stateful idioms, not a PLC emulator.
+/// Read original source order, not the builder's instruction partitions.
+#[derive(Debug, Default)]
+pub struct StatefulBoundaryReport {
+    pub checked: usize,
+    pub findings: Vec<String>,
+}
+
+pub fn stateful_boundaries(p: &Program) -> StatefulBoundaryReport {
+    use crate::model::Instr;
+    use std::collections::BTreeMap;
+    let mut report = StatefulBoundaryReport::default();
+    let mut owner = BTreeMap::new();
+    for (n,r) in p.rungs().enumerate() {
+        for instr in &r.instrs { owner.insert(instr.line,(n,r)); }
+    }
+    let mut depth:usize=0;
+    let mut input_lines=Vec::new();
+    let source:Vec<_>=p.source_lines.iter().map(|(line,raw)|Instr::parse(*line,raw)).collect();
+    let part_starts:Vec<_>=p.sections.iter().filter(|s|s.kind==crate::model::SectionKind::Part).map(|s|s.line).collect();
+    let mut section=0;
+    for (i, ins) in source.iter().enumerate() {
+        while section<part_starts.len() && part_starts[section]<ins.line {
+            depth=0; input_lines.clear(); section+=1;
+        }
+        match ins.op.as_str() {
+            "STR"|"STR-NOT"=>{depth+=1;input_lines.push(ins.line);}
+            "AND"|"AND-NOT"|"OR"|"OR-NOT"=>input_lines.push(ins.line),
+            "AND-STR"|"OR-STR"=>{depth=depth.saturating_sub(1);input_lines.push(ins.line);}
+            "CNT"|"TMR"=>{
+                report.checked+=1;
+                let count=if ins.op=="CNT"{2}else{1};
+                let valid=owner.get(&ins.line).is_some_and(|(n,r)|{
+                    let source_inputs:Vec<_>=r.all_condition_instrs().map(|s|s.line).collect();
+                    depth==count && r.conditions().count()==count &&
+                    source_inputs==input_lines && r.stateful_result().is_some() &&
+                    source.get(i+1).filter(|next|matches!(next.op.as_str(),"OUT"|"OUT-NOT"|"SET"|"RST"))
+                        .is_none_or(|next|owner.get(&next.line).is_some_and(|(m,_)|m==n))
+                });
+                if !valid { report.findings.push(format!("stateful boundary: {} at line {}",ins.op,ins.line)); }
+                depth=0;input_lines.clear();
+            }
+            _=>{depth=0;input_lines.clear();}
+        }
+    }
+    report
+}
