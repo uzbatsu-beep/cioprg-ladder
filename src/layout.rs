@@ -55,6 +55,8 @@ pub enum Prim {
         x: f64,
         y: f64,
         w: f64,
+        /// Reset port row relative to the count port (CNT only).
+        reset_row: Option<f64>,
         /// Мнемоника инструкции (MOV, ADD, TMR, GRP ...).
         op: String,
         title: String,
@@ -116,6 +118,7 @@ impl Prim {
                 x,
                 y,
                 w,
+                reset_row,
                 op,
                 title,
                 detail,
@@ -128,6 +131,7 @@ impl Prim {
                 x: x + dx,
                 y: y + dy,
                 w: *w,
+                reset_row: *reset_row,
                 op: op.clone(),
                 title: title.clone(),
                 detail: detail.clone(),
@@ -250,6 +254,20 @@ pub fn layout_rung(r: &Rung) -> RungLayout {
         x += l.width;
     }
 
+    // Independent C and R circuits terminate at separate ports of a single
+    // CNT box. Never merge their wires with an OR rail.
+    let reset_row = r.counter_reset.as_ref().map(|reset| {
+        let reset_y = rows;
+        let l = layout_expr(&reset.condition);
+        for p in &l.prims { prims.push(p.shifted(0.0, reset_y)); }
+        let count_end = x;
+        x = x.max(l.width) + OUT_GAP;
+        prims.push(Prim::Wire { x1: count_end, y1: 0.0, x2: x, y2: 0.0 });
+        prims.push(Prim::Wire { x1: l.width, y1: reset_y, x2: x, y2: reset_y });
+        rows += l.rows;
+        reset_y
+    });
+
     // Выходные инструкции цепи: основная и каскад за ней (`TMR` + `OUT`).
     let outputs: Vec<&Out> = r.outputs().collect();
     for (k, out) in outputs.iter().enumerate() {
@@ -308,6 +326,7 @@ pub fn layout_rung(r: &Rung) -> RungLayout {
                     x,
                     y: 0.0,
                     w,
+                    reset_row: if k == 0 { reset_row } else { None },
                     op: op.clone(),
                     title,
                     detail,
