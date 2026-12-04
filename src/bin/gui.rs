@@ -1714,7 +1714,7 @@ mod app {
     }
 
     fn source_rows(rung: &cioprg_ladder::model::Rung) -> Vec<&cioprg_ladder::model::Instr> {
-        let mut rows:Vec<_>=rung.instrs.iter().chain(rung.condition_instrs.iter()).collect();
+        let mut rows:Vec<_>=rung.instrs.iter().chain(rung.all_condition_instrs()).collect();
         rows.sort_by_key(|i|i.line);
         rows.dedup_by_key(|i|i.line);
         rows
