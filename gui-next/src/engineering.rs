@@ -82,18 +82,20 @@ pub fn auto_names(path:&Path)->(Names,Vec<String>){
     let dir=path.parent().unwrap_or_else(||Path::new("."));
     let dir=if dir.as_os_str().is_empty(){Path::new(".")}else{dir};
     let nam=path.file_stem().map(|s|{let mut n=s.to_os_string();n.push(".nam");n}).unwrap_or_default();
+    // On Windows exists() accepts a differently cased path. Enumerate once
+    // to retain the actual filename for provenance on every filesystem.
+    let entries=match std::fs::read_dir(dir).and_then(|it|it.map(|e|e.map(|v|v.path())).collect::<io::Result<Vec<_>>>()){
+        Ok(v)=>v,
+        Err(e)=>{errors.push(format!("{}: {e}",dir.display()));return(names,errors);}
+    };
     for (file,priority) in [(std::ffi::OsString::from("IONAME.DAT"),1),(std::ffi::OsString::from("IOMNAME.DAT"),2),(nam,3)]{
-        let mut candidate=dir.join(&file);
-        if !candidate.exists(){
-            if let Ok(entries)=std::fs::read_dir(dir){
-                let mut matches:Vec<_>=entries.filter_map(Result::ok).filter(|e|e.file_name().to_string_lossy().eq_ignore_ascii_case(&file.to_string_lossy())).map(|e|e.path()).collect();
-                matches.sort();
-                if matches.len()>1{errors.push(format!("Несколько вариантов имени файла: {}",file.to_string_lossy()));continue;}
-                if let Some(p)=matches.pop(){candidate=p;}
-            }
-        }
-        match std::fs::metadata(&candidate){
-            Ok(m) if m.is_file()=>match load_names(&candidate,priority){
+        let candidate=match resolve_name_file(&entries,&file){
+            Ok(Some(p))=>p,
+            Ok(None)=>continue,
+            Err(e)=>{errors.push(e);continue;}
+        };
+        match std::fs::metadata(candidate){
+            Ok(m) if m.is_file()=>match load_names(candidate,priority){
                 Ok(n)=>names.merge(&n),Err(e)=>errors.push(format!("{}: {e}",candidate.display())),
             },
             Ok(_)=>errors.push(format!("{}: не файл",candidate.display())),
@@ -102,6 +104,15 @@ pub fn auto_names(path:&Path)->(Names,Vec<String>){
         }
     }
     (names,errors)
+}
+fn resolve_name_file<'a>(entries:&'a [PathBuf],file:&std::ffi::OsStr)->Result<Option<&'a Path>,String>{
+    // Prefer a true exact spelling. Ambiguous case variants without an exact
+    // match are not silently selected. Paths come from read_dir, not guesses.
+    if let Some(p)=entries.iter().find(|p|p.file_name()==Some(file)){return Ok(Some(p.as_path()));}
+    let mut matches=entries.iter().filter(|p|p.file_name().is_some_and(|n|n.to_string_lossy().eq_ignore_ascii_case(&file.to_string_lossy())));
+    let first=matches.next();
+    if matches.next().is_some(){return Err(format!("Несколько вариантов имени файла: {}",file.to_string_lossy()));}
+    Ok(first.map(PathBuf::as_path))
 }
 pub fn name_summary(names:&Names)->String{
     let mut sources=std::collections::BTreeMap::new();
@@ -211,8 +222,20 @@ mod tests{
         assert_eq!(names.short("#00010"),Some("Override"));
         assert_eq!(names.short("#00011"),Some("B"));
         assert_eq!(names.short("M0"),Some("Register zero"));
-        assert!(name_summary(&names).contains("CIOPRG.NAM: 1"));
+        assert_eq!(names.source_of("#00010"),Some("CIOPRG.NAM"));
+        assert_eq!(names.source_of("#00011"),Some("ioname.dat"));
+        assert_eq!(names.source_of("M0"),Some("iomname.dat"));
+        assert_eq!(name_summary(&names),"CIOPRG.NAM: 1 · iomname.dat: 1 · ioname.dat: 3");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn filename_resolution_exact_fallback_and_ambiguity(){
+        use std::ffi::OsStr;
+        let entries=vec![PathBuf::from("CIOPRG.NAM"),PathBuf::from("Cioprg.Nam")];
+        assert_eq!(resolve_name_file(&entries,OsStr::new("CIOPRG.NAM")).unwrap(),Some(entries[0].as_path()));
+        assert!(resolve_name_file(&entries,OsStr::new("cioprg.nam")).is_err());
+        assert_eq!(resolve_name_file(&entries[..1],OsStr::new("cioprg.nam")).unwrap(),Some(entries[0].as_path()));
+        assert_eq!(resolve_name_file(&entries,OsStr::new("IONAME.DAT")).unwrap(),None);
     }
     #[test]
     fn history_discards_forward_branch(){

@@ -361,7 +361,7 @@ impl View {
                 let clip=canvas.intersect(painter.clip_rect());
                 let divider=Rect::from_min_max(pos2(canvas.left()+split,clip.top()),pos2(canvas.left()+split+4.0,clip.bottom()));
                 painter.rect_filled(divider,0.0,theme::color(c.line));
-                let drag=ui.interact(divider.expand(2.0),ui.id().with("source-divider"),Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                let drag=ui.interact(divider.expand(2.0),ui.scope_id().with("source-divider"),Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
                 if drag.dragged(){if let Some(pos)=drag.interact_pointer_pos(){options.ratio=(((pos.x-canvas.left())/width*100.0).round() as i32).clamp(50,85) as u8;}}
             }
             response.context_menu(|ui|{if let Some(target)=self.context.clone(){engineering::menu(ui,target,action);}else{ui.close();}});
