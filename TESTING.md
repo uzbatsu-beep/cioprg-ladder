@@ -226,3 +226,7 @@ CW-A01–09 in gui-next/src/compare.rs: independent snapshots, filters, swap/rel
 ## COMPARE.03
 
 CI-A01–14 in tests/impact.rs; CI-W01–02 in gui-next/src/compare.rs. Existing full Windows CI required; local core locked suite 140 PASS, 2 existing ignored, GUI-NEXT Windows MSVC check PASS. Real local self/modified-copy smoke passed (0 roots vs 1 root/5 observed addresses); no production files committed. CI-M01–02 manual and CW-M01–02 remain open; see COMPARE.md.
+
+## WORKSPACE.01
+
+WE-A01–09 в tests/project.rs: cargo test --locked --test project. WE-W01–03 в NEXT project/compare: состояние проекта, ссылки, сохранение и открытие пары с сохранением предыдущего состояния при ошибке. Требуется полный locked Windows workflow, включая пакет с WORKSPACE.md. WE-M01–03 — ручная Windows-приёмка по WORKSPACE.md.

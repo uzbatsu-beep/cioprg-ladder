@@ -8,6 +8,7 @@ pub struct App {
     selected:Option<Network>,
     trace:crate::trace::Workspace,
     compare:crate::compare::Workspace,
+    project:crate::project::View,
     source:Option<usize>,
     filter:String,
     query:String,
@@ -29,7 +30,7 @@ impl App{
         let error=error.or(workspace_error);
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx,settings);
-        let mut app=Self{document:None,trace:Default::default(),compare:Default::default(),selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
+        let mut app=Self{document:None,trace:Default::default(),compare:Default::default(),project:Default::default(),selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
             tab:Tab::Signals,settings,error,workspace,saved_workspace:workspace,show_library:library,library_only:library,ladder:crate::ladder::View::default(),editor:None,history:History::default(),signal:None,hit_pos:None,signal_filter:String::new(),signal_sort:0,signal_kind:0,help:crate::help::Help::default(),search_focused:false,focus_search:false};
         if let Some(path)=initial {app.open(path);}
         app
@@ -170,6 +171,7 @@ impl App{
                 if ui.add_enabled(self.editor.is_none(),egui::Button::new("Выход")).clicked(){ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);}
             });
             if ui.add_enabled(self.editor.is_none()&&!self.library_only,egui::Button::new("COMPARE")).on_hover_text("Сравнение двух версий CIOPRG").clicked(){self.compare.active=true;}
+            if ui.add_enabled(self.editor.is_none()&&!self.library_only,egui::Button::new("WORKSPACE")).clicked(){self.project.active=true;}
             ui.menu_button("Поиск",|ui|{
                 if ui.button("Найти  Ctrl+F").clicked(){self.tab=Tab::Search;self.workspace.bottom=true;self.focus_search=true;ui.close();}
                 if ui.add_enabled(!self.hits.is_empty(),egui::Button::new("Следующее  F3")).clicked(){self.step_hit(true);ui.close();}
@@ -224,6 +226,40 @@ impl eframe::App for App{
         if self.editor.is_some()&&ctx.input(|i|i.viewport().close_requested()){
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.error=Some("Сначала сохраните или отмените комментарий".into());
+        }
+        if self.editor.is_none()&&self.project.dirty()&&ctx.input(|i|i.viewport().close_requested()){
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.compare.active=false;self.project.active=true;
+            self.project.error("Сначала сохраните проект или закройте его без сохранения.".into());
+        }
+        if self.project.active {
+            egui::Panel::top("project-top").show(ui,|ui|{
+                ui.horizontal(|ui|{
+                    if ui.button("← Просмотрщик").clicked(){self.project.active=false;}
+                    if ui.button("Справка F1").clicked()||ctx.input(|i|i.key_pressed(Key::F1)){
+                        self.help.open(crate::help::catalog::Page::Topic("project"),None);self.show_library=true;
+                    }
+                });
+            });
+            let mut action=None;
+            egui::CentralPanel::default().show(ui,|ui|{action=self.project.show(ui);});
+            match action{
+                Some(crate::project::Action::Open(path))=>{
+                    match Document::open(&path){
+                        Ok(doc)=>{self.install_document(doc);self.project.active=false;self.compare.active=false;}
+                        Err(e)=>self.project.error(format!("Не удалось открыть {}: {e}",path.display())),
+                    }
+                }
+                Some(crate::project::Action::Compare(b,a))=>{
+                    match self.compare.open_pair(&b,&a){
+                        Ok(())=>self.project.active=false,
+                        Err(e)=>self.project.error(e),
+                    }
+                }
+                None=>{}
+            }
+            if self.show_library{self.help.show(&ctx,&mut self.show_library,self.settings);}
+            return;
         }
         if self.compare.active {
             egui::Panel::top("compare-top").show(ui,|ui|{

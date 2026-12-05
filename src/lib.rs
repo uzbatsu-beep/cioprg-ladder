@@ -15,6 +15,7 @@ pub mod model;
 pub mod names;
 pub mod notes;
 pub mod parser;
+pub mod project;
 pub mod search;
 pub mod signals;
 pub mod selftest;
