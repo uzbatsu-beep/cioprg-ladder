@@ -26,3 +26,5 @@
 PR #1 не устраняет все дефекты. В кандидате STAB-01B оптимизация Release включена; ручная проверка и контроль ресурсов ещё необходимы. Никакие проверки не подтверждают пригодность схемы для изменения реального оборудования без сверки с оригиналом. Не использовать для записи в контроллер.
 
 Cutover не объявляет закрытыми исторические Legacy WB/TB/NC/ES и полную семантику контроллеров. D.4 принята по протоколу владельца, численный baseline отсутствует. Открытые риски не означают выявленный новый блокер в согласованном объёме NEXT; вновь выявленный P0/P1 требует отдельного рассмотрения.
+
+TRACE.01 limitations: execution-aware reaching definitions, exact mixed-width/overlapping/partial-register transfer semantics, bitwise/shift/conversion lane formulas, controller-specific register/address validation and unknown source instructions remain unresolved or potential. No runtime simulation. TRACE.03 to refine and verify; do not present potential paths as exact. TRACE.02 will consume graph diagnostics and budgets. CIO-DEF-02 retained for execution-aware analysis.

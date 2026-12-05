@@ -1,3 +1,9 @@
+## Unreleased — TRACE.01 Semantic Engine
+
+- Typed dependency graph with AST logic, control/data distinction, per-lane transfers, stateful completion, model-specific flag effects and source-ordered writers.
+- Bounded Backward/Forward/Both/Path queries, iterative SCC and explicit incomplete-model boundaries. TE-A01–12 regression suite; CI pending.
+- Core only; interactive workspace in TRACE.02, no new dependencies or public release.
+
 ## Release preparation — 0.17.0-preview.1
 
 - Публичный NEXT pre-release: отдельное ручное разрешение publish_next_release, оба Windows jobs обязательны, точный SHA, первичный архив и контроль хеша. Legacy publish не запускается автоматически. Публикация подтверждается только после появления тега и assets в Releases.

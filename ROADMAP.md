@@ -61,3 +61,13 @@ HELP.01 — Engineering Help Center, PR #18–20 merged, функциональ�
 | COMPARE / WORKSPACE / ANALYTICS/REPORT | Далее; расширенные аннотации SVG/HTML отложены |
 
 GUI-NEXT основной с момента merge cutover; Win32 временно Legacy, только критические исправления, не удалять без отдельного решения. Публичный релиз по отдельному разрешению. Канонический журнал — [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md), открытые риски — [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+
+## TRACE — TS-01–10 approved
+
+| Stage | Scope | Status |
+|---|---|---|
+| TRACE.01 | Typed graph, semantic builder, bounded directed queries, SCC, provenance and TE-A01–12 | Implemented candidate; Windows CI and review pending |
+| TRACE.02 | Interactive workspace, Tree/Graph/Ladder, Boolean Logic Inspector, context menu, history/pin/focus/copy | Planned |
+| TRACE.03 | Coverage, real YRC1000 engineering tasks, performance and Help | Planned |
+
+See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in TRACE.01.
