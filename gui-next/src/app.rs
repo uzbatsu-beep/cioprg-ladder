@@ -229,7 +229,7 @@ impl eframe::App for App{
         }
         if self.editor.is_none()&&self.project.dirty()&&ctx.input(|i|i.viewport().close_requested()){
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.compare.active=false;self.project.active=true;
+            self.compare.active=false;self.project.active=true;self.project.return_to_catalog();
             self.project.error("Сначала сохраните проект или закройте его без сохранения.".into());
         }
         if self.project.active {

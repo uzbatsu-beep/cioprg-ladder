@@ -83,7 +83,7 @@ See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in T
 ## WORKSPACE
 
 - WORKSPACE.01 — локальный каталог проектов/роботов/версий и интеграция Ladder, TRACE, COMPARE; merged PR #34, WE-A01–09/WE-W01–03.
-- WORKSPACE.02 — инвентаризация, восстановление ссылок и provenance версий; кандидат, WI-A01–12/WI-W01–02.
-- WORKSPACE.03 — инженерная приёмка и проектные отчёты.
+- WORKSPACE.02 — инвентаризация, восстановление ссылок и provenance версий; merged PR #35, WI-A01–12/WI-W01–02.
+- WORKSPACE.03 — обзор, TRACE/COMPARE/Impact в проектных отчётах; кандидат, WR-A01–10/WR-W01–03. Ручная приёмка .01–03 открыта.
 
 См. [WORKSPACE.md](WORKSPACE.md).

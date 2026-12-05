@@ -234,3 +234,7 @@ WE-A01–09 в tests/project.rs: cargo test --locked --test project. WE-W01–03
 ## WORKSPACE.02
 
 WI-A01–12 в tests/inventory.rs (WI-A11 symlink на Unix, junction на Windows), cargo test --locked --test inventory. WI-W01–02 в NEXT project и дополнительная проверка WE-W03 в compare; полный Windows workflow и WI-M01–03 по WORKSPACE.md. Отпечатки не криптографические, без гарантии идентичности при коллизиях.
+
+## WORKSPACE.03
+
+WR-A01–10 в tests/project_report.rs (cargo test --locked --test project_report); WR-W01–03 в NEXT project_report. Полный Windows CI и WR-M01–03, WE-M01–03/WI-M01–03 по WORKSPACE.md. Не считать обзор или анализ доказательством безопасности. TXT содержит инженерные данные и не публикуется автоматически.
