@@ -306,7 +306,7 @@ impl eframe::App for App{
                         let key = Network { section: s.section, offset };
                         self.selected = Some(key);
                         self.source = Some(s.line);
-                        self.ladder.select_line(doc, key, s.line);
+                        self.ladder.select_trace_source(doc, key, s);
                         self.history.record(Location { network:key, line:Some(s.line) });
                     }
                 }
@@ -314,6 +314,7 @@ impl eframe::App for App{
                 let previous=self.ladder.picked.clone();
                 let changed=self.ladder.show(ui,doc,&mut self.selected,self.settings,&mut self.workspace,self.source,&mut action);
                 if changed||self.ladder.picked!=previous{
+                    self.trace.ladder_selection(doc,self.ladder.picked.as_ref());
                     self.source=self.ladder.picked.as_ref().and_then(|p|p.line);
                     self.signal=None;self.record();
                 }

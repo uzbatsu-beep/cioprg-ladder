@@ -222,6 +222,24 @@ impl Default for View {
 impl View {
     pub fn navigate(&mut self){self.jump=true;self.picked=None;self.context=None;}
     pub fn reset_document(&mut self){self.navigate();self.presentation=None;self.ladder_x=0.0;self.source_x=0.0;}
+    pub fn select_trace_source(&mut self, doc:&Document, key:Network, source:cioprg_ladder::trace::Source) {
+        self.select_line(doc,key,source.line);
+        let Some(param)=source.operand else{return};
+        let Some(rung)=doc.rung(key) else{return};
+        let Some(pos)=doc.geometry.position(key) else{return};
+        let prims=&doc.geometry.entries[pos].geometry.raw.prims;
+        for (i,prim) in prims.iter().enumerate() {
+            if let Prim::Box{op,args,..}=prim {
+                let param=if op=="GRP" && primitive_line(rung,prims,i,Some(1))==Some(source.line) {1} else {param};
+                if let Some(arg)=args.get(param) {
+                    if primitive_line(rung,prims,i,Some(param))==Some(source.line) {
+                        self.picked=Some(Selection{network:key,primitive:i,parameter:Some(param),address:signal_address(arg),op:Some(op.clone()),line:Some(source.line)});
+                        break;
+                    }
+                }
+            }
+        }
+    }
     pub fn select_line(&mut self,doc:&Document,key:Network,line:usize){
         self.navigate();
         if let Some((rung,entry))=doc.rung(key).zip(doc.geometry.position(key).map(|i|&doc.geometry.entries[i])){

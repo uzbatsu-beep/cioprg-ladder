@@ -101,6 +101,27 @@ impl Workspace {
         }
         self.page = Some(page);
     }
+    pub fn ladder_selection(&mut self, doc: &Document, selected: Option<&crate::ladder::Selection>) {
+        let Some(page)=self.page.as_mut().filter(|p|p.view==View::Ladder) else{return};
+        let old=page.clone();
+        let result=self.cache.as_ref().map(|cached|&cached.4);
+        page.pick=selected.and_then(|s|{
+            let line=s.line?;
+            let network=doc.rung(s.network)?.index;
+            let graph=doc.trace();
+            result?.edges.iter().find_map(|&id|{
+                let e=&graph.edges()[id];
+                if (e.source.section,e.source.network,e.source.line)!=(s.network.section,network,line) {return None}
+                if let Some(addr)=&s.address {
+                    let roots=graph.signal_roots(addr);
+                    if !roots.contains(&e.from) && !roots.contains(&e.to) {return None}
+                }
+                let node=if matches!(graph.nodes()[e.from].kind,NodeKind::Instruction{..}) {e.from} else {e.to};
+                Some(occurrence_pick(graph,id,node))
+            })
+        });
+        if old.pick!=page.pick {self.remember(old);}
+    }
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &Document) -> (bool, Option<Source>) {
         let Some(mut p) = self.page.take() else { return (true,None) };
         let before = p.clone();
@@ -204,10 +225,19 @@ impl Workspace {
     }
 }
 
+fn occurrence_pick(g: &Graph, id: EdgeId, node: NodeId) -> Pick {
+    let edge=&g.edges()[id];
+    // A transfer operation may read and write on different LST lines (GSTR/GOUT).
+    // Boolean subexpressions carry their own contact or condition span.
+    let source=if matches!(g.nodes()[node].kind,NodeKind::Expression{..}) {
+        g.nodes()[node].source.unwrap_or(edge.source)
+    } else { edge.source };
+    Pick {node, edge:Some(id), source:Some(source)}
+}
 fn occurrence(ui:&mut egui::Ui,g:&Graph,p:&mut Page,id:EdgeId,node:NodeId) {
     let e=&g.edges()[id];
-    let s=g.nodes()[node].source.unwrap_or(e.source);
-    let pick=Pick{node,edge:Some(id),source:Some(s)};
+    let pick=occurrence_pick(g,id,node);
+    let s=pick.source.unwrap();
     let qualifier=if e.certainty==Certainty::Potential {" · потенциальная связь"} else {""};
     let name=match &g.nodes()[node].kind {
         NodeKind::Expression{logic:Logic::Contact|Logic::Not,..} => format!("{} {}",label(g,node),address_at(g,pick).unwrap_or("")),
@@ -340,6 +370,22 @@ fn diagram(ui:&mut egui::Ui,g:&Graph,r:&TraceResult,p:&mut Page) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn group_write_and_contact_jump_to_their_own_source_rows() {
+        let prog=cioprg_ladder::parser::parse(include_str!("../../samples/demo.lst"));
+        let g=Graph::build(&prog,Profile::Yrc1000);
+        let write=g.writers("#20310")[0];
+        let id=g.inputs(write.to).iter().copied().find(|&i|g.edges()[i]==*write).unwrap();
+        assert_eq!(occurrence_pick(&g,id,write.from).source.unwrap().line,50);
+        let r=g.trace("#20020",Direction::Backward,Limits::default());
+        let contact=r.edges.iter().find_map(|&i|{
+            let n=g.edges()[i].to;
+            if !matches!(g.nodes()[n].kind,NodeKind::Expression{logic:Logic::Not,..}) {return None}
+            Some(occurrence_pick(&g,i,n))
+        }).unwrap();
+        assert_eq!(address_at(&g,contact),Some("#10021"));
+        assert_eq!(contact.source.unwrap().line,21);
+    }
     #[test]
     fn new_focus_retains_pinned_root_and_previous_occurrence() {
         let mut w=Workspace::default();
