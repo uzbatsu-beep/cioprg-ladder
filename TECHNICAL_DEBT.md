@@ -22,6 +22,13 @@
 | NOTES-02 | ACCEPTED для CIO-FIXTURE-01 (SF-A05 PASS); общий риск orphan/unbound остаётся, резервная копия и ручная сверка, не перепривязывать автоматически (NOTES-01) | P2 | дальнейшая миграция |
 | CI-02 | runner warning: actions/checkout@v4 и upload-artifact@v4 используют устаревший Node 20; runner принудительно Node 24. Обновить отдельно после проверки совместимости; не блокирует текущий PASS | P3 | maintenance |
 | DOC-01 | одинаковая версия preview.1 для нескольких SHA; точная идентификация по BUILD.txt и SHA обязательна, новая версия по согласованному релизному этапу | P3 | release |
+| FA-01 | Пустой LST: ложный COMPLETE в COMPARE/Impact | P1 | FINAL.01-FIX |
+| FA-02 | Legacy Signals CSV перезаписывает существующий экспорт | P1 (Legacy) | FINAL.01-FIX |
+| FA-03 | Стабильный workflow/новая версия и уникальный тег не готовы | Release blocker | FINAL.04 |
+| FA-04 | FINAL_ACCEPTANCE.md отсутствует в составе/verify primary ZIP | Release blocker | FINAL.04 |
+| FA-05 | Синхронный анализ и рост RSS при BMOV; Windows baseline открыт | P2 | FINAL.02 |
+
+Подробности, воспроизведение и FR: [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md).
 
 PR #1 не устраняет все дефекты. В кандидате STAB-01B оптимизация Release включена; ручная проверка и контроль ресурсов ещё необходимы. Никакие проверки не подтверждают пригодность схемы для изменения реального оборудования без сверки с оригиналом. Не использовать для записи в контроллер.
 

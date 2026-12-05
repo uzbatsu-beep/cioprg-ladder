@@ -58,7 +58,7 @@ HELP.01 — Engineering Help Center, PR #18–20 merged, функциональ�
 | D.4 Stability & Performance | ACCEPTED — SP 9/9, численный baseline не предоставлен |
 | D.5 Cutover | OWNER APPROVED — CO-01–07; финальный CI и merge |
 | TRACE | Реализация TRACE.01–03.B завершена; TRACE.03.C ручная приёмка открыта |
-| COMPARE / WORKSPACE / ANALYTICS/REPORT | Далее; расширенные аннотации SVG/HTML отложены |
+| COMPARE / WORKSPACE | Реализация завершена; ручная приёмка открыта; расширенные аннотации SVG/HTML отложены |
 
 GUI-NEXT основной с момента merge cutover; Win32 временно Legacy, только критические исправления, не удалять без отдельного решения. Публичный релиз по отдельному разрешению. Канонический журнал — [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md), открытые риски — [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
@@ -76,7 +76,7 @@ See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in T
 
 - COMPARE.01 — общий Rust engine и CLI; CE-A01–16, merged PR #31.
 - COMPARE.02 — рабочее окно baseline/candidate, изменения и Ladder side-by-side; merged PR #32, CW-A01–09.
-- COMPARE.03 — TRACE impact analysis, отчёт, CI-A01–14/CI-W01–02; manual Windows acceptance pending.
+- COMPARE.03 — TRACE impact analysis, отчёт, CI-A01–14/CI-W01–02; merged PR #33; manual Windows acceptance pending.
 
 См. [COMPARE.md](COMPARE.md).
 
@@ -84,6 +84,10 @@ See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in T
 
 - WORKSPACE.01 — локальный каталог проектов/роботов/версий и интеграция Ladder, TRACE, COMPARE; merged PR #34, WE-A01–09/WE-W01–03.
 - WORKSPACE.02 — инвентаризация, восстановление ссылок и provenance версий; merged PR #35, WI-A01–12/WI-W01–02.
-- WORKSPACE.03 — обзор, TRACE/COMPARE/Impact в проектных отчётах; кандидат, WR-A01–10/WR-W01–03. Ручная приёмка .01–03 открыта.
+- WORKSPACE.03 — обзор, TRACE/COMPARE/Impact в проектных отчётах; merged PR #36, WR-A01–10/WR-W01–03. Ручная приёмка .01–03 открыта.
 
 См. [WORKSPACE.md](WORKSPACE.md).
+
+## FINAL — завершение офлайн-инструмента
+
+Согласованные FR-01–08: [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md) (PR #37). Scope заморожен: никаких ANALYTICS/online/robot control. FINAL.01: [инженерный аудит](FINAL_ENGINEERING_AUDIT.md), стабильный выпуск NO-GO до закрытия блокеров и FR. Далее — исправление FA-01/02, FINAL.02 ручная приёмка, FINAL.03 дефекты приёмки, FINAL.04 документация/пакет, FINAL.05 выпуск только по отдельному разрешению владельца.

@@ -4,7 +4,7 @@
 
 [![Windows Preview](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml/badge.svg)](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> ⚠️ GUI-NEXT 0.17.0-preview.1 — основной интерфейс согласно CO-01–07; ядро/Legacy 0.15.9. D.1–D.4 приняты владельцем, cutover завершён; ручная Windows-приёмка TRACE остаётся открытой. Не использовать как единственный источник для изменения логики реального контроллера. Неполный разбор явно помечается. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+> ⚠️ GUI-NEXT 0.17.0-preview.1 — основной интерфейс согласно CO-01–07; ядро/Legacy 0.15.9. D.1–D.4 приняты владельцем, cutover завершён; финальная приёмка TRACE/COMPARE/WORKSPACE остаётся открытой; статус выпуска — см. [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md). Не использовать как единственный источник для изменения логики реального контроллера. Диагностика неполного разбора предусмотрена; известное исключение FA-01 зафиксировано в аудите. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 ## 🧩 Назначение
 
@@ -76,6 +76,8 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 | [COMPARE.md](COMPARE.md) | Сравнение версий CIOPRG и инженерный анализ |
 | [TRACE.md](TRACE.md) | Трассировка сигналов, границы семантики и приёмка |
 | [TESTING.md](TESTING.md) | Автоматическая и ручная приёмка |
+| [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md) | Согласованные критерии стабильного релиза FR-01–08 |
+| [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md) | FINAL.01: проверенная база, дефекты и блокеры |
 | [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | Открытые дефекты и риски |
 | [RELEASE.md](RELEASE.md) | Preview, публикация и проверка SHA-256 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Правила разработки |
