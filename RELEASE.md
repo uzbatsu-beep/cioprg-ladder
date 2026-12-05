@@ -43,7 +43,7 @@ flowchart TD
 
 ## Публичный NEXT pre-release 0.17.0-preview.1
 
-1. После принятия release PR проверить SUCCESS CI на main и полный SHA текущего main.
+1. После принятия release PR и ручной приёмки TRACE (см. TRACE.md) проверить SUCCESS CI на main и полный SHA текущего main. Не считать автоматическое тестирование подтверждением ручной приёмки.
 2. Actions → Windows Preview → Run workflow, ветка main. Включить **publish_next_release**, оставить **publish_release=false** (Legacy), указать полный принятый SHA в accepted_sha. При обоих флагах true публикация не выполняется.
 3. Повторяются оба Windows jobs, QA-02, проверка основного ZIP. publish-next запускается только после их успеха. Скачивается именно основной артефакт этого run; повторно проверяются SHA256, BUILD.txt, состав и точный main. Существующий тег не заменяется.
 4. В Releases проверить публичный pre-release `0.17.0-preview.1`, основной ZIP и .sha256, привязку тега к принятому SHA. Legacy ZIP остаётся дополнительным Actions artifact. Публикация не выставляет Latest и не утверждает стабильность всех контроллеров.

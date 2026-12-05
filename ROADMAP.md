@@ -57,7 +57,7 @@ HELP.01 — Engineering Help Center, PR #18–20 merged, функциональ�
 | D.3 Real CIOPRG | ACCEPTED — SF 7/7, YRC1000; остальные модели отдельно |
 | D.4 Stability & Performance | ACCEPTED — SP 9/9, численный baseline не предоставлен |
 | D.5 Cutover | OWNER APPROVED — CO-01–07; финальный CI и merge |
-| TRACE | Следующий функциональный этап после D.5 |
+| TRACE | Реализация TRACE.01–03.B завершена; TRACE.03.C ручная приёмка открыта |
 | COMPARE / WORKSPACE / ANALYTICS/REPORT | Далее; расширенные аннотации SVG/HTML отложены |
 
 GUI-NEXT основной с момента merge cutover; Win32 временно Legacy, только критические исправления, не удалять без отдельного решения. Публичный релиз по отдельному разрешению. Канонический журнал — [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md), открытые риски — [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
@@ -68,6 +68,6 @@ GUI-NEXT основной с момента merge cutover; Win32 временн�
 |---|---|---|
 | TRACE.01 | Typed graph, semantic builder, bounded directed queries, SCC, provenance and TE-A01–12 | Merged in PR #26; Windows CI passed |
 | TRACE.02 | Interactive workspace, Tree/Graph/Ladder, Boolean Logic Inspector, context menu, history/pin/focus/copy | Merged in PR #27; Windows CI passed; manual acceptance pending |
-| TRACE.03 | Coverage, real YRC1000 engineering tasks, performance and Help | A: merged in PR #28; B: engineering UI candidate; C: manual acceptance pending |
+| TRACE.03 | Coverage, real YRC1000 engineering tasks, performance and Help | A: merged in PR #28; B: merged in PR #29; C: local core acceptance 9/9 PASS, Windows manual acceptance pending |
 
 See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in TRACE.01.

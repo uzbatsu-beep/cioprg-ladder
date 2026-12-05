@@ -101,4 +101,4 @@ Use synthetic demo first, then the locally held engineering listing and private 
 | History, pin, reload | Root context survives history and pin; reload clears document-specific trace IDs |
 | F1 and Help search | TRACE help opens and includes scope, flag semantics, limits and occurrence navigation |
 
-Windows performance and manual TA-01–10 remain pending until performed on the candidate.
+Local core TA-01–09 passed (9/9); TA-10 core timings were measured on Linux. Windows performance and manual TA-01–10 remain pending until performed on the candidate. Main CI 47493522257 passed both Windows jobs; this is not a manual acceptance result.
