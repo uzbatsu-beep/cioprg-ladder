@@ -110,17 +110,19 @@ pub struct Workspace {
     error: Option<String>,
     revision: u64,
     reset_scroll: bool,
+    impact: crate::impact::View,
 }
 impl Default for Workspace {
     fn default() -> Self {
         Self { active:false,docs:[None,None],result:None,rows:vec![],visible:vec![],filter:Filter::Changes,
-            query:String::new(),selected:None,lines:[None,None],zoom:1.0,error:None,revision:0,reset_scroll:true }
+            query:String::new(),selected:None,lines:[None,None],zoom:1.0,error:None,revision:0,reset_scroll:true,impact:Default::default() }
     }
 }
 impl Workspace {
     pub fn document(&self, side: Side) -> Option<&Document> { self.docs[side.index()].as_ref() }
     pub fn set_error(&mut self, error: String) { self.error=Some(error); }
     fn rebuild(&mut self) {
+        self.impact.reset();
         self.result=None; self.rows.clear(); self.visible.clear(); self.selected=None; self.lines=[None,None];self.reset_scroll=true;
         self.revision=self.revision.wrapping_add(1);
         if let [Some(a),Some(b)] = &self.docs {
@@ -194,6 +196,21 @@ impl Workspace {
         });
         if let Some(e)=&self.error {ui.colored_label(ui.visuals().error_fg_color,e);}
         let Some(result)=&self.result else {ui.separator();ui.label("Выберите исходную и изменённую версии.");return None};
+        if let [Some(before),Some(after)]=&self.docs {
+            if self.impact.active {
+                return self.impact.show(ui,result,before,after);
+            }
+            let selected_scope=match self.selected {Some(RowKey::Network(section,network))=>Some(cioprg_ladder::impact::Scope::Network{section,network}),_=>None};
+            ui.horizontal_wrapped(|ui|{
+                if ui.button("Impact · все изменения").clicked(){
+                    self.impact.start(result,before,after,cioprg_ladder::impact::Scope::All);
+                }
+                if ui.add_enabled(selected_scope.is_some(),egui::Button::new("Impact · выбранная сеть")).clicked(){
+                    if let Some(scope)=selected_scope{self.impact.start(result,before,after,scope);}
+                }
+            });
+            if self.impact.active {return self.impact.show(ui,result,before,after);}
+        }
         let counts=[Change::Modified,Change::Added,Change::Removed,Change::Ambiguous,Change::Unchanged]
             .map(|c|(c,result.networks().filter(|n|n.change==c).count()));
         ui.horizontal_wrapped(|ui| {
@@ -454,6 +471,35 @@ mod tests {
             assert!(!output.shapes.is_empty());
             output.drop_without_applying_deltas();
         }
+    }
+
+    #[test]
+    fn ci_w01_impact_resets_on_pair_revision(){
+        let f=Fixture::new();let mut w=pair(&f);
+        let [Some(b),Some(a)]=&w.docs else{panic!("missing pair")};
+        w.impact.start(w.result.as_ref().unwrap(),b,a,cioprg_ladder::impact::Scope::All);
+        assert!(w.impact.active);
+        w.replace(Side::Before,&f.dir.join("missing.lst"));
+        assert!(w.impact.active);
+        w.swap();
+        assert!(!w.impact.active);
+    }
+    #[test]
+    fn ci_w02_headless_impact_render_and_return(){
+        let f=Fixture::new();let mut w=pair(&f);
+        let [Some(b),Some(a)]=&w.docs else{panic!("missing pair")};
+        w.impact.start(w.result.as_ref().unwrap(),b,a,cioprg_ladder::impact::Scope::All);
+        let ctx=egui::Context::default();
+        let settings=Settings{mode:cioprg_ladder::theme::Mode::Dark,palette:cioprg_ladder::theme::Palette::Blue};
+        let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1180.,760.))),..Default::default()};
+        let output=ctx.run_ui(input,|ui|{
+            egui::CentralPanel::default().show(ui,|ui|{
+                assert!(w.show(ui,None,settings,Options::default()).is_none());
+            });
+        });
+        assert!(!output.shapes.is_empty());
+        output.drop_without_applying_deltas();
+        assert!(w.impact.active);
     }
 
 }

@@ -22,6 +22,7 @@ fn main() -> ExitCode {
         "find" | "search" | "xref" => cmd_find(&args[1..]),
         "check" | "lint" => cmd_check(&args[1..]),
         "compare" => cmd_compare(&args[1..]),
+        "impact" => cmd_impact(&args[1..]),
         "open" | "show" => cmd_open(&args[1..]),
         "selftest" => cmd_selftest(&args[1..]),
         "names" => cmd_names(&args[1..]),
@@ -61,6 +62,7 @@ fn usage() {
   ladder open   <CIOPRG.LST>                 собрать и сразу открыть в браузере
   ladder ascii  <CIOPRG.LST> [-o out.txt]    текстовый вид лестницы в терминал/файл
   ladder find   <CIOPRG.LST> <значение...>   найти цепи по адресу, инструкции или операнду
+  ladder impact <before.lst> <after.lst> [--depth N] [--nodes N]   потенциальные последствия
   ladder compare <before.lst> <after.lst>   сравнить две версии (YRC1000, только чтение)
   ladder check  <CIOPRG.LST>                 статистика, замечания и проверка round-trip
   ladder selftest <CIOPRG.LST>               случайная проверка дерева против списка инструкций
@@ -197,6 +199,29 @@ fn cmd_find(args: &[String]) -> Result<(), String> {
     if !p.warnings.is_empty() || !index.warnings.is_empty() {
         eprintln!("ВНИМАНИЕ: неполный анализ; найденные ссылки не гарантируют полноту.");
     }
+    Ok(())
+}
+
+fn cmd_impact(args: &[String]) -> Result<(), String> {
+    use cioprg_ladder::{compare, impact, trace::{Graph, Limits, Profile}};
+    if args.len()<2 {return Err("использование: ladder impact <before.lst> <after.lst> [--depth N] [--nodes N]".into());}
+    let mut limits=Limits::default();
+    let mut seen=std::collections::BTreeSet::new();
+    for pair in args[2..].chunks(2) {
+        if pair.len()!=2 || !seen.insert(&pair[0]) {return Err("Некорректные параметры impact".into());}
+        let n=pair[1].parse::<usize>().map_err(|_|"Ожидается целое число")?;
+        match pair[0].as_str(){
+            "--depth" if n<=20=>limits.depth=n,
+            "--nodes" if (1..=5000).contains(&n)=>limits.nodes=n,
+            _=>return Err("Допустимо: --depth 0..20, --nodes 1..5000".into()),
+        }
+    }
+    let before=load(&args[0])?;let after=load(&args[1])?;
+    let c=compare::compare(&before,&after,Profile::Yrc1000);
+    let a=Graph::build(&before,Profile::Yrc1000);let b=Graph::build(&after,Profile::Yrc1000);
+    let r=impact::analyze(&c,&a,&b,impact::Scope::All,limits)?;
+    print!("{}",impact::report(&r,&args[0],&args[1]));
+    if r.incomplete(){return Err("ANALYSIS: IMPACT REVIEW REQUIRED".into());}
     Ok(())
 }
 

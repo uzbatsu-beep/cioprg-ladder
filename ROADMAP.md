@@ -75,7 +75,7 @@ See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in T
 ## COMPARE
 
 - COMPARE.01 — общий Rust engine и CLI; CE-A01–16, merged PR #31.
-- COMPARE.02 — рабочее окно baseline/candidate, изменения и Ladder side-by-side; candidate, CW-A01–09.
-- COMPARE.03 — TRACE impact analysis, отчёт и Windows-приёмка.
+- COMPARE.02 — рабочее окно baseline/candidate, изменения и Ladder side-by-side; merged PR #32, CW-A01–09.
+- COMPARE.03 — TRACE impact analysis, отчёт, CI-A01–14/CI-W01–02; manual Windows acceptance pending.
 
 См. [COMPARE.md](COMPARE.md).

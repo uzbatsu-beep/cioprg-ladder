@@ -49,6 +49,21 @@ impl Graph {
     pub fn path(&self, from: &str, to: &str, limits: Limits) -> TraceResult {
         self.run(from, Direction::Forward, limits, Some(to))
     }
+    /// One multi-source forward traversal, with a common node budget for all
+    /// roots. The predecessor map contains one minimum signal-hop witness.
+    /// Used by COMPARE; roots must be graph-local signal IDs.
+    pub(crate) fn forward_many(&self, roots: Vec<NodeId>, limits: Limits)
+        -> (TraceResult, BTreeMap<NodeId, EdgeId>) {
+        let mut r = TraceResult { roots, nodes: BTreeSet::new(),
+            edges: BTreeSet::new(), backward_depth: BTreeMap::new(),
+            forward_depth: BTreeMap::new(), boundaries: BTreeSet::new(),
+            cycles: vec![], path: PathStatus::NotRequested };
+        if !self.diagnostics.is_empty() { r.boundaries.insert(Boundary::IncompleteModel); }
+        let (dist, prev) = self.walk(true, limits, &mut r);
+        r.forward_depth = dist;
+        r.cycles = self.cycles(&r);
+        (r, prev)
+    }
     fn run(&self, address: &str, direction: Direction, limits: Limits, target: Option<&str>) -> TraceResult {
         let mut r = TraceResult { roots: self.signal_roots(address), nodes: BTreeSet::new(),
             edges: BTreeSet::new(), backward_depth: BTreeMap::new(), forward_depth: BTreeMap::new(),

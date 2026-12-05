@@ -222,3 +222,7 @@ Run cargo test --locked --test compare (CE-A01–16) and the existing full Windo
 ## COMPARE.02
 
 CW-A01–09 in gui-next/src/compare.rs: independent snapshots, filters, swap/reload, exact side-local coordinates and byte-based stale-source rejection, metadata, ambiguity, read-only behavior. Windows NEXT tests and full workflow required; CW-M01–02 manual checks in COMPARE.md.
+
+## COMPARE.03
+
+CI-A01–14 in tests/impact.rs; CI-W01–02 in gui-next/src/compare.rs. Existing full Windows CI required; local core locked suite 140 PASS, 2 existing ignored, GUI-NEXT Windows MSVC check PASS. Real local self/modified-copy smoke passed (0 roots vs 1 root/5 observed addresses); no production files committed. CI-M01–02 manual and CW-M01–02 remain open; see COMPARE.md.
