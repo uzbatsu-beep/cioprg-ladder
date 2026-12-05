@@ -10,6 +10,7 @@ mod panels;
 mod theme;
 mod workspace;
 mod project;
+mod project_report;
 mod trace;
 mod compare;
 mod impact;

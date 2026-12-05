@@ -27,13 +27,15 @@ pub struct View{
     candidate:Option<PathBuf>,
     matches_only:bool,
     legacy_confirm:bool,
+    reports:crate::project_report::View,
 }
 impl View{
     pub fn dirty(&self)->bool{self.file.as_ref().is_some_and(File::dirty)}
     pub fn error(&mut self,e:String){self.message=Some(e);}
+    pub fn return_to_catalog(&mut self){self.reports.leave();}
     fn reset_selection(&mut self){
         self.robot=self.file.as_ref().and_then(|f|f.project.robots.first()).map(|r|r.id);
-        self.revision=None;self.before=None;self.after=None;self.query.clear();self.discard=false;self.scan=None;self.scan_root=None;self.candidate=None;self.matches_only=false;self.legacy_confirm=false;self.refresh();
+        self.revision=None;self.before=None;self.after=None;self.query.clear();self.discard=false;self.scan=None;self.scan_root=None;self.candidate=None;self.matches_only=false;self.legacy_confirm=false;self.reports.leave();self.refresh();
     }
     fn refresh(&mut self){
         self.status.clear();
@@ -153,7 +155,15 @@ impl View{
         }
     }
     pub fn show(&mut self,ui:&mut egui::Ui)->Option<Action>{
-        self.poll_scan(ui.ctx());
+        self.poll_scan(ui.ctx());self.reports.poll(ui.ctx());
+        if self.reports.active{
+            if let Some(f)=&self.file{
+                let pair=self.before.zip(self.after).filter(|(b,a)|b!=a&&f.project.revision(*b).zip(f.project.revision(*a)).is_some_and(|(b,a)|b.robot==a.robot));
+                self.reports.show(ui,f,self.revision,pair);
+                return None;
+            }
+            self.reports.leave();
+        }
         let mut action=None;
         ui.heading("WORKSPACE · инженерные проекты");
         ui.small("Локальный каталог ссылок на резервные копии. Исходные LST и sidecar не изменяются менеджером.");
@@ -182,6 +192,7 @@ impl View{
         ui.separator();
         ui.horizontal_wrapped(|ui|{
             if ui.button("Проверить ссылки").clicked(){self.refresh();}
+            if ui.button("Обзор и отчёт…").clicked(){self.reports.enter(self.before.zip(self.after).is_some());}
             ui.label("Проверка ссылок — доступность; отпечаток — отдельная проверка содержимого.");
         });
         let height=ui.available_height().max(30.);

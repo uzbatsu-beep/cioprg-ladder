@@ -35,3 +35,5 @@ pub fn load(path: &Path) -> std::io::Result<Program> {
 }
 
 pub mod inventory;
+
+pub mod project_report;
