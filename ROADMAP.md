@@ -25,7 +25,7 @@
 - CR-07: один Windows workflow; синтетические регрессии.
 - CR-08: русская документация, MIT, Preview с SHA.
 
-Версия кандидата 0.15.1. Первый публичный релиз допускается после слияния PR #1 и всех согласованных проверок; он не означает завершение STAB-01B–F. Следующие версии определяются по объёму изменений.
+Историческая версия кандидата PR #1: 0.15.1. Первый публичный релиз допускается после слияния PR #1 и всех согласованных проверок; он не означает завершение STAB-01B–F. Следующие версии определяются по объёму изменений.
 
 ## Регламент публикации
 
@@ -40,7 +40,7 @@ GN-01–GN-06 и дополнения: см. [GUI-NEXT.md](GUI-NEXT.md).
 | GUI-NEXT.A | Foundation & Workspace | PR #12 merged, CI PASS; ручная A+B приёмка |
 | GUI-NEXT.B | Ladder Rendering Engine | PR #13 merged, CI PASS; ручная приёмка |
 | GUI-NEXT.C | Engineering Workspace, включая STAB-01E | PR #14 merged, CI PASS; ручная C приёмка |
-| GUI-NEXT.D | Migration Acceptance и STAB-01F | PR #15–23; D.1–D.4 ACCEPTED; D.5 одобрен CO-01–07, вступает в силу после CI/merge заключительного PR |
+| GUI-NEXT.D | Migration Acceptance и STAB-01F | PR #15–23; D.1–D.4 ACCEPTED; D.5 завершён, CO-01–07 реализованы |
 
 Переход не закрывает предыдущие открытые матрицы WB/TB/NC/ES; они включаются в проверку паритета.
 
@@ -56,7 +56,7 @@ HELP.01 — Engineering Help Center, PR #18–20 merged, функциональ�
 | D.2 Parity & Exports | ACCEPTED (D-05 8/8) |
 | D.3 Real CIOPRG | ACCEPTED — SF 7/7, YRC1000; остальные модели отдельно |
 | D.4 Stability & Performance | ACCEPTED — SP 9/9, численный baseline не предоставлен |
-| D.5 Cutover | OWNER APPROVED — CO-01–07; финальный CI и merge |
+| D.5 Cutover | COMPLETED — CO-01–07; GUI-NEXT основной |
 | TRACE | Реализация TRACE.01–03.B завершена; TRACE.03.C ручная приёмка открыта |
 | COMPARE / WORKSPACE | Реализация завершена; ручная приёмка открыта; расширенные аннотации SVG/HTML отложены |
 
