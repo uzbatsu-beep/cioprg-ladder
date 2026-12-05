@@ -209,4 +209,8 @@ QA-02 accepted (PR #23 main CI 47356220153). SF 7/7 и SP 9/9 приняты в�
 
 ## TRACE.01
 
-TE-A01–12 implemented as integration tests in tests/trace.rs. Run cargo test --locked --test trace plus existing full Windows Debug/Release and NEXT/QA-02/package checks. Tests verify negative paths, invalid model boundaries and preservation of AST/XREF, not only graph counts. Status pending CI; no production fixtures uploaded. See TRACE.md.
+TE-A01–12 implemented as integration tests in tests/trace.rs. Run cargo test --locked --test trace plus existing full Windows Debug/Release and NEXT/QA-02/package checks. Tests verify negative paths, invalid model boundaries and preservation of AST/XREF, not only graph counts. Windows CI passed in PR #26; no production fixtures uploaded. See TRACE.md.
+
+## TRACE.02–03 and release candidate
+
+PR #27–29 merged. Main run 47493522257: both Windows jobs SUCCESS. Local core TA-01–09 9/9 PASS on an engineering listing; TA-10 Linux core timing is not a Windows UI measurement. Manual TRACE acceptance remains pending (see TRACE.md). Do not include private listings or detailed engineering reports in the repository or release ZIP. Primary package includes TRACE.md and release notes; existing QA-02 and package tests remain required.

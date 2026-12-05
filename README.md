@@ -4,12 +4,13 @@
 
 [![Windows Preview](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml/badge.svg)](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> ⚠️ GUI-NEXT 0.17.0-preview.1 — основной интерфейс согласно CO-01–07; ядро/Legacy 0.15.9. D.1–D.4 приняты владельцем, cutover вступает в силу после принятия заключительного PR. Не использовать как единственный источник для изменения логики реального контроллера. Неполный разбор явно помечается. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+> ⚠️ GUI-NEXT 0.17.0-preview.1 — основной интерфейс согласно CO-01–07; ядро/Legacy 0.15.9. D.1–D.4 приняты владельцем, cutover завершён; ручная Windows-приёмка TRACE остаётся открытой. Не использовать как единственный источник для изменения логики реального контроллера. Неполный разбор явно помечается. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 ## 🧩 Назначение
 
 - Чтение резервных копий, заголовков, PART, ALARM/MESSAGE; построение Ladder из списка инструкций.
 - Нативный Windows GUI: схема, мнемоники, список сетей, индекс сигналов, справочник инструкций RU/EN, поиск, имена и локальные комментарии.
+- TRACE в GUI-NEXT: причины и последствия сигнала, поиск направленного пути, дерево/граф/Ladder, исследование булевых условий и переходы к местам чтения и записи. См. [TRACE.md](TRACE.md).
 - CLI и автономный HTML/SVG для просмотра без сервера.
 - Исходный CIOPRG.LST не записывается; экспорт создаёт только новые файлы. Комментарии хранятся отдельно в notes.tsv.
 - Поддерживаются ASCII и UTF-8, в том числе BOM, LF/CRLF. Другие кодировки требуют отдельной проверки.
@@ -67,6 +68,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 |---|---|
 | [ROADMAP.md](ROADMAP.md) | Этапы стабилизации и развитие |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Модули, данные, ограничения |
+| [TRACE.md](TRACE.md) | Трассировка сигналов, границы семантики и приёмка |
 | [TESTING.md](TESTING.md) | Автоматическая и ручная приёмка |
 | [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | Открытые дефекты и риски |
 | [RELEASE.md](RELEASE.md) | Preview, публикация и проверка SHA-256 |

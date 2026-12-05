@@ -185,7 +185,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path next-package/samples -Force | Out-Null
           Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder-next.exe","$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ladder.exe" next-package/
-          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md,RELEASE.md,CHANGELOG.md,TECHNICAL_DEBT.md,TESTING.md,ROADMAP.md next-package/
+          Copy-Item README.md,LICENSE,GUI-NEXT.md,ACCEPTANCE-NEXT.md,HELP.md,RELEASE.md,CHANGELOG.md,TECHNICAL_DEBT.md,TESTING.md,ROADMAP.md,TRACE.md,RELEASE-NOTES-0.17.0-preview.1.md next-package/
           Copy-Item gui-next/Cargo.lock next-package/
           Copy-Item samples/demo.lst,samples/timer.lst,samples/messages.lst next-package/samples/
           $nextMeta = cargo metadata --locked --no-deps --format-version 1 --manifest-path gui-next/Cargo.toml | ConvertFrom-Json
@@ -211,7 +211,7 @@ jobs:
           if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) { throw "NEXT ZIP SHA256 mismatch" }
           $verify = Join-Path $env:RUNNER_TEMP ("next-package-" + [guid]::NewGuid().ToString("N"))
           Expand-Archive -LiteralPath $zip -DestinationPath $verify
-          foreach ($file in @("ladder-next.exe","ladder.exe","BUILD.txt","README.md","LICENSE","GUI-NEXT.md","ACCEPTANCE-NEXT.md","HELP.md","RELEASE.md","CHANGELOG.md","TECHNICAL_DEBT.md","TESTING.md","ROADMAP.md","Cargo.lock","samples/demo.lst","samples/timer.lst","samples/messages.lst")) {
+          foreach ($file in @("ladder-next.exe","ladder.exe","BUILD.txt","README.md","LICENSE","GUI-NEXT.md","ACCEPTANCE-NEXT.md","HELP.md","RELEASE.md","CHANGELOG.md","TECHNICAL_DEBT.md","TESTING.md","ROADMAP.md","TRACE.md","RELEASE-NOTES-0.17.0-preview.1.md","Cargo.lock","samples/demo.lst","samples/timer.lst","samples/messages.lst")) {
             if (-not (Test-Path -LiteralPath (Join-Path $verify $file) -PathType Leaf)) { throw "NEXT ZIP missing $file" }
           }
           if (Test-Path -LiteralPath (Join-Path $verify "ladder-gui.exe")) { throw "Legacy GUI must remain in the supplementary package" }
@@ -279,6 +279,8 @@ jobs:
           grep -Fx 'target=x86_64-pc-windows-msvc' /tmp/next-build.txt
           unzip -Z1 "$zip" | grep -Fx ladder-next.exe
           unzip -Z1 "$zip" | grep -Fx ladder.exe
+          unzip -Z1 "$zip" | grep -Fx TRACE.md
+          unzip -Z1 "$zip" | grep -Fx RELEASE-NOTES-0.17.0-preview.1.md
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
           existing="$(git ls-remote --tags origin refs/tags/0.17.0-preview.1)"
           test -z "$existing" || { echo "Release tag already exists; refusing replacement"; exit 1; }

@@ -1,8 +1,10 @@
-## Unreleased — TRACE.01 Semantic Engine
+## Unreleased — TRACE.01–03 Engineering Workspace
 
 - Typed dependency graph with AST logic, control/data distinction, per-lane transfers, stateful completion, model-specific flag effects and source-ordered writers.
-- Bounded Backward/Forward/Both/Path queries, iterative SCC and explicit incomplete-model boundaries. TE-A01–12 regression suite; CI pending.
-- Core only; interactive workspace in TRACE.02, no new dependencies or public release.
+- Bounded Backward/Forward/Both/Path queries, iterative SCC and explicit incomplete-model boundaries. TE-A01–12 regression suite; Windows CI passed (PR #26).
+- TRACE.02 (PR #27): interactive tree/graph/Ladder, Boolean Logic Inspector, trace history and pin.
+- TRACE.03.A–B (PR #28–29): real-listing coverage, bytewise dependency precision, source-ordered occurrences, contextual flag navigation, engineering graph and Help.
+- TRACE.03.C: local core TA-01–09 9/9 PASS; Linux core timing recorded; Windows GUI acceptance pending. No public release yet.
 
 ## Release preparation — 0.17.0-preview.1
 
