@@ -230,3 +230,7 @@ CI-A01–14 in tests/impact.rs; CI-W01–02 in gui-next/src/compare.rs. Existing
 ## WORKSPACE.01
 
 WE-A01–09 в tests/project.rs: cargo test --locked --test project. WE-W01–03 в NEXT project/compare: состояние проекта, ссылки, сохранение и открытие пары с сохранением предыдущего состояния при ошибке. Требуется полный locked Windows workflow, включая пакет с WORKSPACE.md. WE-M01–03 — ручная Windows-приёмка по WORKSPACE.md.
+
+## WORKSPACE.02
+
+WI-A01–12 в tests/inventory.rs (WI-A11 symlink на Unix, junction на Windows), cargo test --locked --test inventory. WI-W01–02 в NEXT project и дополнительная проверка WE-W03 в compare; полный Windows workflow и WI-M01–03 по WORKSPACE.md. Отпечатки не криптографические, без гарантии идентичности при коллизиях.

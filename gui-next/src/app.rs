@@ -244,14 +244,14 @@ impl eframe::App for App{
             let mut action=None;
             egui::CentralPanel::default().show(ui,|ui|{action=self.project.show(ui);});
             match action{
-                Some(crate::project::Action::Open(path))=>{
-                    match Document::open(&path){
+                Some(crate::project::Action::Open(path,fp))=>{
+                    match Document::open_checked(&path,fp){
                         Ok(doc)=>{self.install_document(doc);self.project.active=false;self.compare.active=false;}
                         Err(e)=>self.project.error(format!("Не удалось открыть {}: {e}",path.display())),
                     }
                 }
-                Some(crate::project::Action::Compare(b,a))=>{
-                    match self.compare.open_pair(&b,&a){
+                Some(crate::project::Action::Compare(b,bfp,a,afp))=>{
+                    match self.compare.open_pair_checked(&b,bfp,&a,afp){
                         Ok(())=>self.project.active=false,
                         Err(e)=>self.project.error(e),
                     }

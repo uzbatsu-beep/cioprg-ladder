@@ -1,9 +1,9 @@
 //! Local project manager. LST and adjacent name/note files remain external.
-use cioprg_ladder::project::{File, EXTENSION};
+use cioprg_ladder::{inventory::{self, Fingerprint, Scan},project::{File, Verification, EXTENSION}};
 use eframe::egui;
-use std::{collections::BTreeMap,path::PathBuf};
+use std::{collections::BTreeMap,path::PathBuf,sync::mpsc};
 
-pub enum Action { Open(PathBuf), Compare(PathBuf,PathBuf) }
+pub enum Action { Open(PathBuf,Option<Fingerprint>), Compare(PathBuf,Option<Fingerprint>,PathBuf,Option<Fingerprint>) }
 #[derive(Default)]
 pub struct View{
     pub active:bool,
@@ -21,20 +21,26 @@ pub struct View{
     message:Option<String>,
     status:BTreeMap<u64,String>,
     discard:bool,
+    scan:Option<Scan>,
+    scan_root:Option<PathBuf>,
+    scan_job:Option<mpsc::Receiver<Result<Scan,String>>>,
+    candidate:Option<PathBuf>,
+    matches_only:bool,
+    legacy_confirm:bool,
 }
 impl View{
     pub fn dirty(&self)->bool{self.file.as_ref().is_some_and(File::dirty)}
     pub fn error(&mut self,e:String){self.message=Some(e);}
     fn reset_selection(&mut self){
         self.robot=self.file.as_ref().and_then(|f|f.project.robots.first()).map(|r|r.id);
-        self.revision=None;self.before=None;self.after=None;self.query.clear();self.discard=false;self.refresh();
+        self.revision=None;self.before=None;self.after=None;self.query.clear();self.discard=false;self.scan=None;self.scan_root=None;self.candidate=None;self.matches_only=false;self.legacy_confirm=false;self.refresh();
     }
     fn refresh(&mut self){
         self.status.clear();
         if let Some(f)=&self.file{
             for r in &f.project.revisions{
                 let s=match f.resolve(r.id).and_then(|p|std::fs::metadata(p)){
-                    Ok(m) if m.is_file()=>"Файл доступен".into(),
+                    Ok(m) if m.is_file()=>"Файл доступен · содержимое не проверено".into(),
                     Ok(_)=>"Не файл".into(),Err(e)=>format!("Недоступен: {e}"),
                 };
                 self.status.insert(r.id,s);
@@ -66,18 +72,68 @@ impl View{
     fn add_robot(&mut self){
         if let Some(f)=&mut self.file{
             match f.project.add_robot(self.robot_name.trim().into(),self.controller.trim().into()){
-                Ok(id)=>{self.robot=Some(id);self.revision=None;self.before=None;self.after=None;self.robot_name.clear();self.controller.clear();self.message=None;}
+                Ok(id)=>{self.robot=Some(id);self.revision=None;self.before=None;self.after=None;self.robot_name.clear();self.controller.clear();self.message=None;self.legacy_confirm=false;}
                 Err(e)=>self.error(e.to_string()),
             }
         }
     }
     fn add_revision(&mut self,path:PathBuf){
+        let expected=self.scan.as_ref().and_then(|s|s.candidates.iter().find(|c|c.path==path)).and_then(|c|c.fingerprint);
         let Some(robot)=self.robot else{return};
         if let Some(f)=&mut self.file{
-            match f.add_revision(robot,self.version.trim().into(),self.note.clone(),&path){
-                Ok(id)=>{self.revision=Some(id);self.version.clear();self.note.clear();self.message=None;self.refresh();}
+            match f.add_revision_checked(robot,self.version.trim().into(),self.note.clone(),&path,expected){
+                Ok(id)=>{self.revision=Some(id);self.version.clear();self.note.clear();self.message=None;self.legacy_confirm=false;self.refresh();}
                 Err(e)=>self.error(e.to_string()),
             }
+        }
+    }
+    fn start_scan(&mut self,root:PathBuf){
+        if self.scan_job.is_some(){return;}
+        let (tx,rx)=mpsc::channel();
+        self.scan=None;self.candidate=None;self.legacy_confirm=false;
+        self.scan_root=Some(root.clone());
+        self.scan_job=Some(rx);
+        std::thread::spawn(move||{
+            let result=inventory::scan(&root,inventory::Limits::default()).map_err(|e|e.to_string());
+            let _=tx.send(result);
+        });
+    }
+    fn poll_scan(&mut self,ctx:&egui::Context){
+        if let Some(rx)=&self.scan_job{
+            match rx.try_recv(){
+                Ok(Ok(scan))=>{if self.scan_root.is_some(){self.scan=Some(scan);}self.scan_job=None;}
+                Ok(Err(e))=>{if self.scan_root.is_some(){self.error(format!("Инвентаризация: {e}"));}self.scan_job=None;}
+                Err(mpsc::TryRecvError::Disconnected)=>{if self.scan_root.is_some(){self.error("Инвентаризация прервана".into());}self.scan_job=None;}
+                Err(mpsc::TryRecvError::Empty)=>ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+            }
+        }
+    }
+    fn choose_candidate(&mut self,path:PathBuf){
+        self.candidate=Some(path);self.legacy_confirm=false;
+    }
+    fn relink_selected(&mut self){
+        let (Some(id),Some(path),Some(f))=(self.revision,self.candidate.clone(),&mut self.file)else{return;};
+        let expected=self.scan.as_ref().and_then(|s|s.candidates.iter().find(|c|c.path==path)).and_then(|c|c.fingerprint);
+        match f.relink_checked(id,&path,self.legacy_confirm,expected){
+            Ok(())=>{self.message=Some("Ссылка восстановлена; сохраните проект.".into());self.legacy_confirm=false;self.refresh();self.verify_selected();}
+            Err(e)=>self.error(format!("Ссылка не изменена: {e}")),
+        }
+    }
+    fn verify_selected(&mut self){
+        let (Some(id),Some(f))=(self.revision,&self.file)else{return;};
+        let message=match f.verify(id){
+            Ok(Verification::Match(_))=>"Совпадает с записанным отпечатком".into(),
+            Ok(Verification::Changed(a))=>format!("ИЗМЕНЁН · {}",a.display()),
+            Ok(Verification::Unrecorded(a))=>format!("Исторического отпечатка нет · текущее: {}",a.display()),
+            Err(e)=>format!("Не проверено: {e}"),
+        };
+        self.status.insert(id,message);
+    }
+    fn capture_selected(&mut self){
+        let (Some(id),Some(f))=(self.revision,&mut self.file)else{return;};
+        match f.capture_fingerprint(id){
+            Ok(_)=>{self.message=Some("Зафиксировано текущее содержимое, не историческое. Сохраните проект.".into());self.verify_selected();}
+            Err(e)=>self.error(e.to_string()),
         }
     }
     fn pair(&self)->Option<(PathBuf,PathBuf)>{
@@ -87,16 +143,17 @@ impl View{
         Some((f.resolve(b).ok()?,f.resolve(a).ok()?))
     }
     fn select_robot(&mut self,id:u64){
-        if self.robot!=Some(id){self.robot=Some(id);self.revision=None;self.before=None;self.after=None;}
+        if self.robot!=Some(id){self.robot=Some(id);self.revision=None;self.before=None;self.after=None;self.legacy_confirm=false;}
     }
     fn remove_selected(&mut self){
         if let (Some(f),Some(id))=(&mut self.file,self.revision){
             f.project.remove_revision(id);
             if self.before==Some(id){self.before=None;}if self.after==Some(id){self.after=None;}
-            self.revision=None;self.refresh();
+            self.revision=None;self.legacy_confirm=false;self.refresh();
         }
     }
     pub fn show(&mut self,ui:&mut egui::Ui)->Option<Action>{
+        self.poll_scan(ui.ctx());
         let mut action=None;
         ui.heading("WORKSPACE · инженерные проекты");
         ui.small("Локальный каталог ссылок на резервные копии. Исходные LST и sidecar не изменяются менеджером.");
@@ -125,7 +182,7 @@ impl View{
         ui.separator();
         ui.horizontal_wrapped(|ui|{
             if ui.button("Проверить ссылки").clicked(){self.refresh();}
-            ui.label("Проверка доступности файла; семантика проверяется при открытии.");
+            ui.label("Проверка ссылок — доступность; отпечаток — отдельная проверка содержимого.");
         });
         let height=ui.available_height().max(30.);
         ui.columns(2,|cols|{
@@ -139,6 +196,33 @@ impl View{
                 ui.add(egui::TextEdit::singleline(&mut self.robot_name).hint_text("Тег / имя"));
                 ui.add(egui::TextEdit::singleline(&mut self.controller).hint_text("Модель контроллера (метаданные)"));
                 if ui.add_enabled(!self.robot_name.trim().is_empty(),egui::Button::new("Добавить")).clicked(){self.add_robot();}
+                ui.separator();ui.heading("Инвентаризация");
+                if ui.add_enabled(self.scan_job.is_none(),egui::Button::new("Сканировать каталог…")).clicked(){
+                    if let Some(p)=rfd::FileDialog::new().pick_folder(){self.start_scan(p);}
+                }
+                if let Some(root)=&self.scan_root{ui.label(root.display().to_string());}
+                if self.scan_job.is_some(){ui.spinner();ui.label("Поиск CIOPRG.LST…");}
+                let target=self.revision.and_then(|id|self.file.as_ref()?.project.revision(id)?.fingerprint);
+                if target.is_none(){self.matches_only=false;}
+                ui.add_enabled(target.is_some(),egui::Checkbox::new(&mut self.matches_only,"Только совпадающие отпечатки"));
+                let mut choose=None;
+                if let Some(scan)=&self.scan{
+                    ui.label(format!("Найдено: {} · совпадений: {} · пропущено ссылок: {} · ошибок: {}",scan.candidates.len(),target.map_or(0,|f|scan.matching(f).count()),scan.skipped_links,scan.errors));
+                    if scan.truncated{ui.strong("Неполный результат: достигнут лимит поиска.");}
+                    if scan.errors>0{ui.collapsing("Диагностика (до 20)",|ui|{for d in &scan.diagnostics{ui.label(d);}});}
+                    for c in &scan.candidates{
+                        let matched=target.is_some()&&target==c.fingerprint;
+                        if self.matches_only&&!matched{continue;}
+                        let label=format!("{}{}",if matched{"[=] "}else{""},c.path.display());
+                        let details=c.fingerprint.map(|f|f.display()).or_else(||c.error.clone()).unwrap_or_default();
+                        if ui.selectable_label(self.candidate.as_ref()==Some(&c.path),label).on_hover_text(details).clicked(){choose=Some(c.path.clone());}
+                    }
+                }
+                if let Some(p)=choose{self.choose_candidate(p);}
+                if let Some(p)=&self.candidate{ui.small(format!("Выбран: {}",p.display()));}
+                if ui.button("Выбрать файл для восстановления…").clicked(){
+                    if let Some(p)=rfd::FileDialog::new().add_filter("CIOPRG.LST",&["lst","LST"]).pick_file(){self.choose_candidate(p);}
+                }
             });
             egui::ScrollArea::vertical().id_salt("project-versions").max_height(height).show(&mut cols[1],|ui|{
                 ui.heading("Резервные копии");
@@ -147,20 +231,32 @@ impl View{
                 let query=self.query.to_lowercase();
                 let revisions=self.file.as_ref().unwrap().project.revisions.iter().filter(|r|r.robot==robot)
                     .filter(|r|format!("{} {} {}",r.label,r.listing.display(),r.note).to_lowercase().contains(&query)).cloned().collect::<Vec<_>>();
-                if self.revision.is_some_and(|id|!revisions.iter().any(|r|r.id==id)){self.revision=None;}
+                if self.revision.is_some_and(|id|!revisions.iter().any(|r|r.id==id)){self.revision=None;self.legacy_confirm=false;}
                 for r in revisions{
                     let text=format!("{}{}{} · {}",r.label,if self.before==Some(r.id){" [ДО]"}else{""},if self.after==Some(r.id){" [ПОСЛЕ]"}else{""},if r.listing.portable(){"relative"}else{"absolute"});
-                    if ui.selectable_label(self.revision==Some(r.id),text).on_hover_text(r.listing.display()).clicked(){self.revision=Some(r.id);}
+                    if ui.selectable_label(self.revision==Some(r.id),text).on_hover_text(r.listing.display()).clicked(){self.revision=Some(r.id);self.legacy_confirm=false;}
                 }
-                let mut remove=false;
+                let mut remove=false;let mut verify=false;let mut capture=false;let mut relink=false;
                 if let Some(id)=self.revision{
                     if let Some(r)=self.file.as_ref().unwrap().project.revision(id){
                         ui.separator();ui.strong(&r.label);
                         ui.label(r.listing.display());ui.label(&r.note);
-                        ui.small(self.status.get(&id).map_or("Не проверено",String::as_str));
+                        ui.small(format!("Последняя проверка: {}",self.status.get(&id).map_or("Не проверено",String::as_str)));
+                        if let Some(fp)=r.fingerprint{
+                            ui.small(format!("Записано: {} · {}",fp.display(),r.fingerprint_origin.map_or("?",|o|o.label())));
+                        }else{ui.strong("Исторический отпечаток отсутствует");}
+                        ui.horizontal_wrapped(|ui|{
+                            if ui.button("Проверить содержимое").clicked(){verify=true;}
+                            if r.fingerprint.is_none()&&ui.button("Зафиксировать текущее содержимое").clicked(){capture=true;}
+                        });
+                        if let Some(p)=&self.candidate{
+                            ui.small(format!("Новая ссылка: {}",p.display()));
+                            if r.fingerprint.is_none(){ui.checkbox(&mut self.legacy_confirm,"Подтверждаю: историческое совпадение неизвестно");}
+                            if ui.add_enabled(r.fingerprint.is_some()||self.legacy_confirm,egui::Button::new("Восстановить ссылку")).clicked(){relink=true;}
+                        }
                         ui.horizontal_wrapped(|ui|{
                             if ui.button("Открыть Ladder").clicked(){
-                                match self.file.as_ref().unwrap().available_path(id){Ok(p)=>action=Some(Action::Open(p)),Err(e)=>self.message=Some(e.to_string())}
+                                match self.file.as_ref().unwrap().available_path(id){Ok(p)=>action=Some(Action::Open(p,r.fingerprint)),Err(e)=>self.message=Some(e.to_string())}
                             }
                             if ui.button("Назначить ДО").clicked(){self.before=Some(id);if self.after==Some(id){self.after=None;}}
                             if ui.button("Назначить ПОСЛЕ").clicked(){self.after=Some(id);if self.before==Some(id){self.before=None;}}
@@ -168,14 +264,29 @@ impl View{
                         });
                     }
                 }
-                if remove{self.remove_selected();}
+                if remove{self.remove_selected();}else if relink{self.relink_selected();}else if capture{self.capture_selected();}else if verify{self.verify_selected();}
                 let pair=self.pair();
                 if ui.add_enabled(pair.is_some(),egui::Button::new("COMPARE · ДО / ПОСЛЕ")).clicked(){
-                    if let Some((b,a))=pair{action=Some(Action::Compare(b,a));}
+                    if let (Some(b),Some(a),Some(f))=(self.before,self.after,&self.file){
+                        let bfp=f.project.revision(b).and_then(|r|r.fingerprint);
+                        let afp=f.project.revision(a).and_then(|r|r.fingerprint);
+                        match f.available_path(b).and_then(|b|f.available_path(a).map(|a|(b,a))){
+                            Ok((b,a))=>action=Some(Action::Compare(b,bfp,a,afp)),
+                            Err(e)=>self.error(format!("COMPARE: {e}")),
+                        }
+                    }
                 }
                 ui.separator();ui.strong("Добавить резервную копию");
                 ui.add(egui::TextEdit::singleline(&mut self.version).hint_text("Название / дата версии"));
                 ui.add(egui::TextEdit::multiline(&mut self.note).hint_text("Примечание").desired_rows(2));
+                if let Some(p)=self.candidate.clone(){
+                    if ui.button("Добавить выбранный файл инвентаризации").clicked(){
+                        if self.version.trim().is_empty(){
+                            self.version=p.parent().and_then(|p|p.file_name()).map(|n|n.to_string_lossy().into_owned()).unwrap_or_else(||"Резервная копия".into());
+                        }
+                        self.add_revision(p);
+                    }
+                }
                 if ui.add_enabled(!self.version.trim().is_empty(),egui::Button::new("Выбрать CIOPRG.LST…")).clicked(){
                     if let Some(p)=rfd::FileDialog::new().add_filter("CIOPRG.LST",&["lst","LST"]).pick_file(){self.add_revision(p);}
                 }
@@ -214,6 +325,31 @@ mod tests{
         v.robot_name="Robot 2".into();v.add_robot();assert!(v.pair().is_none());
         v.save();assert!(!v.dirty());
         v.open(f.0.join("test.cioworkspace"));assert_eq!(v.file.as_ref().unwrap().project.robots.len(),2);
+    }
+    #[test]
+    fn wi_w01_inventory_relink_and_verify(){
+        let f=Fixture::new();let mut v=view(&f);
+        let id=v.revision.unwrap();let original=v.file.as_ref().unwrap().resolve(id).unwrap();
+        let relocated=f.lst("CIOPRG.LST");fs::remove_file(original).unwrap();
+        v.scan=Some(inventory::scan(&f.0,inventory::Limits::default()).unwrap());
+        v.choose_candidate(v.scan.as_ref().unwrap().candidates[0].path.clone());v.relink_selected();
+        assert!(v.file.as_ref().unwrap().verified_path(id).is_ok());
+        assert_eq!(v.file.as_ref().unwrap().project.revision(id).unwrap().listing.display(),"CIOPRG.LST");
+        fs::write(&relocated,b"changed").unwrap();v.verify_selected();
+        assert!(v.status[&id].contains("ИЗМЕНЁН"));
+        assert!(v.file.as_ref().unwrap().verified_path(id).is_err());
+        v.legacy_confirm=true;v.choose_candidate(relocated);assert!(!v.legacy_confirm);
+    }
+    #[test]
+    fn wi_w02_scan_headless_render_and_poll(){
+        let f=Fixture::new();let mut v=view(&f);let p=f.lst("CIOPRG.LST");
+        v.scan_root=Some(f.0.clone());
+        let (tx,rx)=mpsc::channel();tx.send(Ok(inventory::scan(&f.0,inventory::Limits::default()).unwrap())).unwrap();v.scan_job=Some(rx);
+        let ctx=egui::Context::default();v.poll_scan(&ctx);assert!(v.scan_job.is_none());assert_eq!(v.scan.as_ref().unwrap().candidates.len(),1);
+        v.choose_candidate(p);
+        let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1180.,760.))),..Default::default()};
+        let out=ctx.run_ui(input,|ui|{egui::CentralPanel::default().show(ui,|ui|{assert!(v.show(ui).is_none());});});
+        assert!(!out.shapes.is_empty());out.drop_without_applying_deltas();
     }
     #[test]
     fn we_w02_remove_link_and_headless_render(){

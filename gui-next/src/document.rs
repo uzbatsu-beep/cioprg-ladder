@@ -23,7 +23,21 @@ pub struct Document {
 }
 impl Document {
     pub fn open(path: &Path) -> std::io::Result<Self> {
-        let source_bytes=std::fs::read(path)?;
+        Self::open_checked(path,None)
+    }
+    /// Validate the very bytes that will be parsed, not a separate pre-read.
+    pub fn open_checked(path:&Path, expected:Option<cioprg_ladder::inventory::Fingerprint>)->std::io::Result<Self>{
+        use std::io::{Read,Error,ErrorKind};
+        use cioprg_ladder::inventory::{Fingerprint,MAX_FILE_BYTES};
+        let source_bytes=if let Some(expected)=expected{
+            let file=std::fs::File::open(path)?;
+            if !file.metadata()?.is_file(){return Err(Error::new(ErrorKind::InvalidData,"Expected regular LST"));}
+            let mut bytes=Vec::new();file.take(MAX_FILE_BYTES+1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64>MAX_FILE_BYTES||Fingerprint::from_bytes(&bytes)!=expected{
+                return Err(Error::new(ErrorKind::InvalidData,"LST отличается от записанного отпечатка; восстановите копию или зарегистрируйте другую"));
+            }
+            bytes
+        }else{std::fs::read(path)?};
         let source=std::str::from_utf8(&source_bytes).map_err(|e|std::io::Error::new(std::io::ErrorKind::InvalidData,e))?;
         let program=cioprg_ladder::parser::parse(source);
         let index = Index::build(&program);
