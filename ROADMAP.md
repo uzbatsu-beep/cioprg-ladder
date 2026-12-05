@@ -67,7 +67,7 @@ GUI-NEXT основной с момента merge cutover; Win32 временн�
 | Stage | Scope | Status |
 |---|---|---|
 | TRACE.01 | Typed graph, semantic builder, bounded directed queries, SCC, provenance and TE-A01–12 | Merged in PR #26; Windows CI passed |
-| TRACE.02 | Interactive workspace, Tree/Graph/Ladder, Boolean Logic Inspector, context menu, history/pin/focus/copy | Review candidate |
-| TRACE.03 | Coverage, real YRC1000 engineering tasks, performance and Help | Planned |
+| TRACE.02 | Interactive workspace, Tree/Graph/Ladder, Boolean Logic Inspector, context menu, history/pin/focus/copy | Merged in PR #27; Windows CI passed; manual acceptance pending |
+| TRACE.03 | Coverage, real YRC1000 engineering tasks, performance and Help | A: local semantic audit and coverage; B/C pending |
 
 See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in TRACE.01.

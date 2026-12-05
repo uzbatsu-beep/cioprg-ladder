@@ -61,3 +61,20 @@ Run `cargo test --locked --test trace` and full existing Debug/Release Windows C
 | Модернизация | Из M010 открыть следствия и исследовать MOV и ADD | Видны места использования в строках 28 и 30, данные отделены от управляющего контакта. Копирование содержит адрес и строку. При лимите в один узел показана причина остановки |
 
 Дополнительно проверить раздельные C/R для CNT M480, возврат из Ladder, отсутствие записи для #10010, неполный поиск пути и очистку истории при повторном открытии документа.
+
+
+## TRACE.03.A — Semantic coverage and local engineering audit
+
+- Same-width relay-byte WAND/WOR/WXOR/WNOT use separate dependency nodes per lane. The guard can influence every output lane; a data bit influences only the corresponding lane. This is a dependency model, not a Boolean value evaluator. Mixed-width operations and unsupported shift/conversion lane mappings retain conservative semantics.
+- The local audit verifies parser/round-trip/stateful checks, signal coverage against the explicit index, and every graph edge's section/network/line provenance. It accepts an arbitrary local listing without embedding it in the repository. Word aliases are checked through constituent indexed bits. Zero diagnostics does not establish controller execution equivalence.
+- Arithmetic flag consumers can see many writers across the listing. Keep source ordering and distinguish implicit writes; a structural path through a shared flag does not identify the instruction whose flag is effective at the read. TRACE.03.B should make this explicit in the interface, with source-relative navigation.
+- TRACE.03.B: signal names and notes, occurrence navigation, diagnostic visibility and graph readability. TRACE.03.C: Windows engineering acceptance and performance with private fixtures; publish only after acceptance.
+
+Run locally in PowerShell:
+
+```powershell
+$env:TRACE_CIO_FILE = "C:\local\CIOPRG.LST"
+cargo test --locked --release --test trace trace_local_listing_coverage -- --ignored --nocapture
+```
+
+Keep production listings, name files and detailed engineering findings outside Git.

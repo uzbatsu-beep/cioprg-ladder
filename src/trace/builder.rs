@@ -300,7 +300,36 @@ fn flags(g: &mut Graph, op: &str, guard: NodeId, inputs: &[(usize, Vec<NodeId>)]
         }
     }
 }
+// For equal-width relay bytes the documented bitwise operations have no
+// cross-lane data dependency. Mixed-width and register-to-bit transfers
+// still use the conservative generic model.
+fn bytewise(g: &mut Graph, guard: NodeId, conditional: bool, op: &str, args: &[String], s: Source) -> bool {
+    let arity = match op {
+        "WNOT" => 2,
+        "WAND" | "WOR" | "WXOR" => 3,
+        _ => return false,
+    };
+    if args.len() != arity || args.iter().any(|a| signals::classify(a) != Kind::Bit) {
+        return false;
+    }
+    let Some(addresses) = args.iter().map(|a| data_addresses(a, true)).collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    if addresses.iter().any(|a| a.len() != 8) { return false; }
+    let operands: Vec<Vec<_>> = addresses.iter().map(|a| a.iter().map(|b| g.intern(b).unwrap()).collect()).collect();
+    for lane in 0..8 {
+        let n = operation(g, op, s, Some(lane));
+        control(g, guard, n, s, Relation::Control);
+        if conditional { retained(g, n, s, State::PreviousValue, Relation::Retained); }
+        for (param, ids) in operands[..arity - 1].iter().enumerate() {
+            g.edge(ids[lane], n, Relation::Data, s.operand(param, Some(lane)), Modeled);
+        }
+        g.edge(n, operands[arity - 1][lane], Relation::Write, s.operand(arity - 1, Some(lane)), Modeled);
+    }
+    true
+}
 fn generic(g: &mut Graph, guard: NodeId, conditional: bool, op: &str, args: &[String], s: Source) {
+    if bytewise(g, guard, conditional, op, args, s) { return; }
     let n = operation(g, op, s, None);
     control(g, guard, n, s, Relation::Control);
     let Some(info) = instr::info(op) else {
