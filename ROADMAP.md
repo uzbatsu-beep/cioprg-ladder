@@ -25,7 +25,7 @@
 - CR-07: один Windows workflow; синтетические регрессии.
 - CR-08: русская документация, MIT, Preview с SHA.
 
-Версия кандидата 0.15.1. Первый публичный релиз допускается после слияния PR #1 и всех согласованных проверок; он не означает завершение STAB-01B–F. Следующие версии определяются по объёму изменений.
+Историческая версия кандидата PR #1: 0.15.1. Первый публичный релиз допускается после слияния PR #1 и всех согласованных проверок; он не означает завершение STAB-01B–F. Следующие версии определяются по объёму изменений.
 
 ## Регламент публикации
 
@@ -40,7 +40,7 @@ GN-01–GN-06 и дополнения: см. [GUI-NEXT.md](GUI-NEXT.md).
 | GUI-NEXT.A | Foundation & Workspace | PR #12 merged, CI PASS; ручная A+B приёмка |
 | GUI-NEXT.B | Ladder Rendering Engine | PR #13 merged, CI PASS; ручная приёмка |
 | GUI-NEXT.C | Engineering Workspace, включая STAB-01E | PR #14 merged, CI PASS; ручная C приёмка |
-| GUI-NEXT.D | Migration Acceptance и STAB-01F | PR #15–23; D.1–D.4 ACCEPTED; D.5 одобрен CO-01–07, вступает в силу после CI/merge заключительного PR |
+| GUI-NEXT.D | Migration Acceptance и STAB-01F | PR #15–23; D.1–D.4 ACCEPTED; D.5 завершён, CO-01–07 реализованы |
 
 Переход не закрывает предыдущие открытые матрицы WB/TB/NC/ES; они включаются в проверку паритета.
 
@@ -56,9 +56,9 @@ HELP.01 — Engineering Help Center, PR #18–20 merged, функциональ�
 | D.2 Parity & Exports | ACCEPTED (D-05 8/8) |
 | D.3 Real CIOPRG | ACCEPTED — SF 7/7, YRC1000; остальные модели отдельно |
 | D.4 Stability & Performance | ACCEPTED — SP 9/9, численный baseline не предоставлен |
-| D.5 Cutover | OWNER APPROVED — CO-01–07; финальный CI и merge |
+| D.5 Cutover | COMPLETED — CO-01–07; GUI-NEXT основной |
 | TRACE | Реализация TRACE.01–03.B завершена; TRACE.03.C ручная приёмка открыта |
-| COMPARE / WORKSPACE / ANALYTICS/REPORT | Далее; расширенные аннотации SVG/HTML отложены |
+| COMPARE / WORKSPACE | Реализация завершена; ручная приёмка открыта; расширенные аннотации SVG/HTML отложены |
 
 GUI-NEXT основной с момента merge cutover; Win32 временно Legacy, только критические исправления, не удалять без отдельного решения. Публичный релиз по отдельному разрешению. Канонический журнал — [ACCEPTANCE-NEXT.md](ACCEPTANCE-NEXT.md), открытые риски — [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
@@ -76,7 +76,7 @@ See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in T
 
 - COMPARE.01 — общий Rust engine и CLI; CE-A01–16, merged PR #31.
 - COMPARE.02 — рабочее окно baseline/candidate, изменения и Ladder side-by-side; merged PR #32, CW-A01–09.
-- COMPARE.03 — TRACE impact analysis, отчёт, CI-A01–14/CI-W01–02; manual Windows acceptance pending.
+- COMPARE.03 — TRACE impact analysis, отчёт, CI-A01–14/CI-W01–02; merged PR #33; manual Windows acceptance pending.
 
 См. [COMPARE.md](COMPARE.md).
 
@@ -84,6 +84,10 @@ See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in T
 
 - WORKSPACE.01 — локальный каталог проектов/роботов/версий и интеграция Ladder, TRACE, COMPARE; merged PR #34, WE-A01–09/WE-W01–03.
 - WORKSPACE.02 — инвентаризация, восстановление ссылок и provenance версий; merged PR #35, WI-A01–12/WI-W01–02.
-- WORKSPACE.03 — обзор, TRACE/COMPARE/Impact в проектных отчётах; кандидат, WR-A01–10/WR-W01–03. Ручная приёмка .01–03 открыта.
+- WORKSPACE.03 — обзор, TRACE/COMPARE/Impact в проектных отчётах; merged PR #36, WR-A01–10/WR-W01–03. Ручная приёмка .01–03 открыта.
 
 См. [WORKSPACE.md](WORKSPACE.md).
+
+## FINAL — завершение офлайн-инструмента
+
+Согласованные FR-01–08: [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md) (PR #37). Scope заморожен: никаких ANALYTICS/online/robot control. FINAL.01: [инженерный аудит](FINAL_ENGINEERING_AUDIT.md), стабильный выпуск NO-GO до закрытия блокеров и FR. Далее — исправление FA-01/02, FINAL.02 ручная приёмка, FINAL.03 дефекты приёмки, FINAL.04 документация/пакет, FINAL.05 выпуск только по отдельному разрешению владельца.

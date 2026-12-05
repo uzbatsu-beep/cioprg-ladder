@@ -238,3 +238,7 @@ WI-A01–12 в tests/inventory.rs (WI-A11 symlink на Unix, junction на Windo
 ## WORKSPACE.03
 
 WR-A01–10 в tests/project_report.rs (cargo test --locked --test project_report); WR-W01–03 в NEXT project_report. Полный Windows CI и WR-M01–03, WE-M01–03/WI-M01–03 по WORKSPACE.md. Не считать обзор или анализ доказательством безопасности. TXT содержит инженерные данные и не публикуется автоматически.
+
+## FINAL.01
+
+Аудит базы main и результаты smoke: [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md). Финальный протокол FR-01–08 — [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md). Не считать локальную компиляцию MSVC и один реальный backup заменой Windows-приёмке. Регрессии FA-01/02 обязательны перед повторной проверкой; не отключать тесты ради PASS.
