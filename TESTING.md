@@ -218,3 +218,7 @@ PR #27–29 merged. Main run 47493522257: both Windows jobs SUCCESS. Local core 
 ## COMPARE.01
 
 Run cargo test --locked --test compare (CE-A01–16) and the existing full Windows CI. No real production fixtures included. See COMPARE.md for scope and ambiguity/coverage rules.
+
+## COMPARE.02
+
+CW-A01–09 in gui-next/src/compare.rs: independent snapshots, filters, swap/reload, exact side-local coordinates and byte-based stale-source rejection, metadata, ambiguity, read-only behavior. Windows NEXT tests and full workflow required; CW-M01–02 manual checks in COMPARE.md.

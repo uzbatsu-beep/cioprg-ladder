@@ -462,6 +462,23 @@ fn horizontal_offset(view_width:f32,content_width:f32,alignment:LadderAlignment,
         -pan.clamp(0.0,-free)
     }
 }
+/// Read-only comparison pane: use the same geometry and provenance as the viewer.
+pub fn compare_network(ui:&mut egui::Ui,doc:&Document,key:Network,settings:Settings,mut options:Options,zoom:f32,line:&mut Option<usize>){
+    let Some(rung)=doc.rung(key) else{return};
+    let Some(pos)=doc.geometry.position(key) else{return};
+    options.source=false;
+    let g=Geometry::build(doc.geometry.entries[pos].geometry.raw.clone(),Some((doc,key)),options,48);
+    let mut view=View::default();
+    if let Some(ln)=*line{view.select_line(doc,key,ln);}
+    let (rect,response)=ui.allocate_exact_size(vec2(g.width*zoom,g.height*zoom),Sense::click());
+    let p=ui.painter_at(rect);
+    let hits=paint_network(&p,rect,&g,zoom,settings,key,&format!("Ladder · сеть {}",rung.index),true,view.picked.as_ref(),0.0,LadderAlignment::Left);
+    if response.clicked(){
+        if let Some(h)=response.interact_pointer_pos().and_then(|p|hits.iter().rev().find(|h|h.rect.contains(p))){
+            if let Some(ln)=primitive_line(rung,&g.raw.prims,h.selection.primitive,h.selection.parameter){*line=Some(ln);}
+        }
+    }
+}
 pub fn help_example(ui:&mut egui::Ui,rung:&cioprg_ladder::Rung,settings:Settings){
     let g=Geometry::new(layout::layout_rung(rung));
     let z=(ui.available_width()/g.width).min(1.0).max(0.1);

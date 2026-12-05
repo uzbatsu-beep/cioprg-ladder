@@ -7,6 +7,7 @@ pub struct App {
     document:Option<Document>,
     selected:Option<Network>,
     trace:crate::trace::Workspace,
+    compare:crate::compare::Workspace,
     source:Option<usize>,
     filter:String,
     query:String,
@@ -28,7 +29,7 @@ impl App{
         let error=error.or(workspace_error);
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx,settings);
-        let mut app=Self{document:None,trace:Default::default(),selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
+        let mut app=Self{document:None,trace:Default::default(),compare:Default::default(),selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
             tab:Tab::Signals,settings,error,workspace,saved_workspace:workspace,show_library:library,library_only:library,ladder:crate::ladder::View::default(),editor:None,history:History::default(),signal:None,hit_pos:None,signal_filter:String::new(),signal_sort:0,signal_kind:0,help:crate::help::Help::default(),search_focused:false,focus_search:false};
         if let Some(path)=initial {app.open(path);}
         app
@@ -36,18 +37,31 @@ impl App{
     fn open(&mut self,path:PathBuf){
         if self.editor.is_some(){self.error=Some("Сначала сохраните или отмените редактирование комментария".into());return;}
         match Document::open(&path){
-            Ok(doc)=>{
-                self.selected=doc.first();
-                self.document=Some(doc);
-                self.trace=Default::default();
-                self.ladder.reset_document();
-                self.source=None;
-                self.filter.clear();
-                self.query.clear();
-                self.hits.clear();
-                self.tab=Tab::Signals;self.history=History::default();self.signal=None;self.hit_pos=None;self.signal_filter.clear();self.record();
-            }
+            Ok(doc)=>self.install_document(doc),
             Err(e)=>self.error=Some(format!("Не удалось открыть {}: {e}",path.display())),
+        }
+    }
+    fn install_document(&mut self,doc:Document){
+        self.selected=doc.first();
+        self.document=Some(doc);
+        self.trace=Default::default();
+        self.ladder.reset_document();
+        self.source=None;
+        self.filter.clear();
+        self.query.clear();
+        self.hits.clear();
+        self.tab=Tab::Signals;self.history=History::default();self.signal=None;self.hit_pos=None;self.signal_filter.clear();self.record();
+    }
+    fn compare_jump(&mut self,jump:crate::compare::Jump){
+        let Some(snapshot)=self.compare.document(jump.side) else{return};
+        match crate::compare::resolve_jump(snapshot,jump){
+            Ok((doc,key,line))=>{
+                self.install_document(doc);
+                self.compare.active=false;
+                self.workspace.source=true;
+                self.jump(key,Some(line));self.record();
+            }
+            Err(e)=>self.compare.set_error(e),
         }
     }
     fn pick(&mut self){
@@ -155,6 +169,7 @@ impl App{
                 }
                 if ui.add_enabled(self.editor.is_none(),egui::Button::new("Выход")).clicked(){ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);}
             });
+            if ui.add_enabled(self.editor.is_none()&&!self.library_only,egui::Button::new("COMPARE")).on_hover_text("Сравнение двух версий CIOPRG").clicked(){self.compare.active=true;}
             ui.menu_button("Поиск",|ui|{
                 if ui.button("Найти  Ctrl+F").clicked(){self.tab=Tab::Search;self.workspace.bottom=true;self.focus_search=true;ui.close();}
                 if ui.add_enabled(!self.hits.is_empty(),egui::Button::new("Следующее  F3")).clicked(){self.step_hit(true);ui.close();}
@@ -209,6 +224,23 @@ impl eframe::App for App{
         if self.editor.is_some()&&ctx.input(|i|i.viewport().close_requested()){
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.error=Some("Сначала сохраните или отмените комментарий".into());
+        }
+        if self.compare.active {
+            egui::Panel::top("compare-top").show(ui,|ui|{
+                ui.horizontal(|ui|{
+                    if ui.button("← Просмотрщик").clicked(){self.compare.active=false;}
+                    if ui.button("Справка F1").clicked()||ctx.input(|i|i.key_pressed(Key::F1)){
+                        self.help.open(crate::help::catalog::Page::Topic("compare"),None);self.show_library=true;
+                    }
+                });
+            });
+            let mut jump=None;
+            egui::CentralPanel::default().show(ui,|ui|{
+                jump=self.compare.show(ui,self.document.as_ref().map(|d|d.path.clone()),self.settings,self.workspace);
+            });
+            if let Some(jump)=jump{self.compare_jump(jump);}
+            if self.show_library{self.help.show(&ctx,&mut self.show_library,self.settings);}
+            return;
         }
         if ctx.input(|i|i.modifiers.command&&i.key_pressed(Key::O)){self.pick();}
         if ctx.input(|i|i.key_pressed(Key::F5)){self.reload();}
