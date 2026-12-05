@@ -24,7 +24,7 @@ fn we_a01_roundtrip_unicode_and_escape(){
 }
 #[test]
 fn we_a02_invalid_headers_and_records(){
-    for s in ["# cioprg-workspace v2\nproject\t1\tx\n","# cioprg-workspace v1\nproject\t1\tx\nunknown\ta\n","# cioprg-workspace v1\nproject\t1\t\\z\n","# cioprg-workspace v1\nproject\t1\t\0\n"]{
+    for s in ["# cioprg-workspace v3\nproject\t1\tx\n","# cioprg-workspace v1\nproject\t1\tx\nunknown\ta\n","# cioprg-workspace v1\nproject\t1\t\\z\n","# cioprg-workspace v1\nproject\t1\t\0\n"]{
         assert!(Project::decode(s.as_bytes()).is_err());
     }
     assert!(Project::decode(&[0xff]).is_err());

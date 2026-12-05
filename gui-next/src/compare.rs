@@ -139,12 +139,16 @@ impl Workspace {
         }
     }
     /// Transactional pair selection from a project; failed load preserves both snapshots.
+    #[cfg(test)]
     pub fn open_pair(&mut self,before:&Path,after:&Path)->Result<(),String>{
+        self.open_pair_checked(before,None,after,None)
+    }
+    pub fn open_pair_checked(&mut self,before:&Path,before_fp:Option<cioprg_ladder::inventory::Fingerprint>,after:&Path,after_fp:Option<cioprg_ladder::inventory::Fingerprint>)->Result<(),String>{
         for p in [before,after]{
             if !std::fs::metadata(p).map_err(|e|format!("{}: {e}",p.display()))?.is_file(){return Err(format!("{}: не файл",p.display()));}
         }
-        let b=Document::open(before).map_err(|e|format!("Baseline: {e}"))?;
-        let a=Document::open(after).map_err(|e|format!("Candidate: {e}"))?;
+        let b=Document::open_checked(before,before_fp).map_err(|e|format!("Baseline: {e}"))?;
+        let a=Document::open_checked(after,after_fp).map_err(|e|format!("Candidate: {e}"))?;
         self.docs=[Some(b),Some(a)];self.error=None;self.rebuild();self.active=true;Ok(())
     }
     fn pick(&mut self, side: Side) {
@@ -517,6 +521,8 @@ mod tests {
         let a=w.document(Side::Before).unwrap().path.clone();
         let b=w.document(Side::After).unwrap().path.clone();
         assert!(w.open_pair(&a,&f.dir.join("missing.lst")).is_err());assert_eq!(w.revision,old);
+        let wrong=cioprg_ladder::inventory::Fingerprint::from_bytes(b"wrong");
+        assert!(w.open_pair_checked(&a,None,&b,Some(wrong)).is_err());assert_eq!(w.revision,old);
         w.open_pair(&b,&a).unwrap();assert!(w.active);assert_ne!(w.revision,old);
         assert_eq!(w.document(Side::Before).unwrap().path,b);
     }

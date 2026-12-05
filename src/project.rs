@@ -1,8 +1,11 @@
 //! Local engineering project manifest. References only: never copies or writes LST/sidecars.
 use std::{collections::BTreeSet, fs, io::{self, Read, Write}, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering}};
 
+use crate::inventory::Fingerprint;
+
 pub const EXTENSION: &str = "cioworkspace";
-const HEADER: &str = "# cioprg-workspace v1";
+const HEADER_V1: &str = "# cioprg-workspace v1";
+const HEADER: &str = "# cioprg-workspace v2";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ROWS: usize = 10_000;
 fn invalid(message: impl Into<String>) -> io::Error { io::Error::new(io::ErrorKind::InvalidData,message.into()) }
@@ -67,8 +70,14 @@ fn windows_absolute(s:&str)->bool{
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Robot { pub id:u64, pub name:String, pub controller:String }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum FingerprintOrigin { Registered, LegacyCapture, LegacyRelink }
+impl FingerprintOrigin {
+    pub fn label(self)->&'static str{match self{Self::Registered=>"registered",Self::LegacyCapture=>"legacy-capture",Self::LegacyRelink=>"legacy-relink"}}
+    fn parse(s:&str)->io::Result<Self>{match s{"registered"=>Ok(Self::Registered),"legacy-capture"=>Ok(Self::LegacyCapture),"legacy-relink"=>Ok(Self::LegacyRelink),_=>Err(invalid("Invalid fingerprint origin"))}}
+}
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub struct Revision { pub id:u64, pub robot:u64, pub label:String, pub note:String, pub listing:Link }
+pub struct Revision { pub id:u64, pub robot:u64, pub label:String, pub note:String, pub listing:Link, pub fingerprint:Option<Fingerprint>, pub fingerprint_origin:Option<FingerprintOrigin> }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Project { pub title:String, pub robots:Vec<Robot>, pub revisions:Vec<Revision>, next_id:u64 }
 impl Project{
@@ -90,6 +99,8 @@ impl Project{
                 return Err(invalid("Invalid or duplicate revision / missing robot"));
             }
             r.listing.validate()?;
+            if r.fingerprint.is_some()!=r.fingerprint_origin.is_some(){return Err(invalid("Missing fingerprint provenance"));}
+            if r.fingerprint.is_some_and(|f|f.bytes>crate::inventory::MAX_FILE_BYTES){return Err(invalid("Invalid fingerprint size"));}
             let path=(r.robot,r.listing.portable(),r.listing.display());
             if !paths.insert(path){return Err(invalid("Duplicate listing reference for robot"));}
         }
@@ -108,7 +119,7 @@ impl Project{
         listing.validate()?;
         if self.robot(robot).is_none()||!text(&label)||note.contains('\0'){return Err(invalid("Invalid revision metadata"));}
         if self.revisions.iter().any(|r|r.robot==robot&&r.listing==listing){return Err(invalid("Listing already registered for robot"));}
-        let id=self.allocate()?;self.revisions.push(Revision{id,robot,label,note,listing});Ok(id)
+        let id=self.allocate()?;self.revisions.push(Revision{id,robot,label,note,listing,fingerprint:None,fingerprint_origin:None});Ok(id)
     }
     /// Removes a manifest reference only, never a file.
     pub fn remove_revision(&mut self,id:u64)->bool{
@@ -118,14 +129,18 @@ impl Project{
         self.validate()?;
         let mut s=format!("{HEADER}\nproject\t{}\t{}\n",self.next_id,escape(&self.title));
         for r in &self.robots{s.push_str(&format!("robot\t{}\t{}\t{}\n",r.id,escape(&r.name),escape(&r.controller)));}
-        for r in &self.revisions{s.push_str(&format!("revision\t{}\t{}\t{}\t{}\t{}\t{}\n",r.id,r.robot,escape(&r.label),escape(&r.note),if r.listing.portable(){"relative"}else{"absolute"},escape(r.listing.display())));}
+        for r in &self.revisions{
+            let (size,hash)=r.fingerprint.map(|f|(f.bytes.to_string(),format!("{:016x}",f.fnv1a64))).unwrap_or_else(||("-".into(),"-".into()));
+            let origin=r.fingerprint_origin.map_or("-",FingerprintOrigin::label);
+            s.push_str(&format!("revision\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",r.id,r.robot,escape(&r.label),escape(&r.note),if r.listing.portable(){"relative"}else{"absolute"},escape(r.listing.display()),size,hash,origin));
+        }
         if s.len()>MAX_BYTES{return Err(invalid("Manifest too large"));}Ok(s)
     }
     pub fn decode(bytes:&[u8])->io::Result<Self>{
         if bytes.len()>MAX_BYTES{return Err(invalid("Manifest too large"));}
         let s=std::str::from_utf8(bytes).map_err(|_|invalid("Manifest must be UTF-8"))?;
         let mut lines=s.trim_start_matches('\u{feff}').lines();
-        if lines.next()!=Some(HEADER){return Err(invalid("Unsupported workspace format/version"));}
+        let v2=match lines.next(){Some(HEADER)=>true,Some(HEADER_V1)=>false,_=>return Err(invalid("Unsupported workspace format/version"))};
         let Some(meta)=lines.next() else{return Err(invalid("Missing project record"))};
         let f:Vec<_>=meta.split('\t').collect();
         let ["project",next,title]=f.as_slice() else{return Err(invalid("Invalid project record"))};
@@ -136,10 +151,16 @@ impl Project{
             let f:Vec<_>=line.split('\t').collect();
             match f.as_slice(){
                 ["robot",id,name,controller]=>p.robots.push(Robot{id:number(id)?,name:unescape(name)?,controller:unescape(controller)?}),
-                ["revision",id,robot,label,note,kind,path]=>{
+                ["revision",id,robot,label,note,kind,path,..] if (!v2&&f.len()==7)||(v2&&f.len()==10)=>{
                     let path=unescape(path)?;
                     let listing=match *kind{"relative"=>Link::Relative(path),"absolute"=>Link::Absolute(path),_=>return Err(invalid("Invalid link kind"))};
-                    p.revisions.push(Revision{id:number(id)?,robot:number(robot)?,label:unescape(label)?,note:unescape(note)?,listing});
+                    let fingerprint=if !v2||(f[7]=="-"&&f[8]=="-"&&f[9]=="-"){None}else{
+                        let bytes=number(f[7])?;
+                        if f[8].len()!=16||!f[8].bytes().all(|b|b.is_ascii_hexdigit()){return Err(invalid("Invalid fingerprint"));}
+                        Some(Fingerprint{bytes,fnv1a64:u64::from_str_radix(f[8],16).map_err(|_|invalid("Invalid fingerprint"))?})
+                    };
+                    let fingerprint_origin=if fingerprint.is_some(){Some(FingerprintOrigin::parse(f[9])?)}else{None};
+                    p.revisions.push(Revision{id:number(id)?,robot:number(robot)?,label:unescape(label)?,note:unescape(note)?,listing,fingerprint,fingerprint_origin});
                 }
                 _=>return Err(invalid(format!("Unknown or malformed record, line {}",i+3))),
             }
@@ -147,6 +168,9 @@ impl Project{
         p.validate()?;Ok(p)
     }
 }
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Verification { Match(Fingerprint), Changed(Fingerprint), Unrecorded(Fingerprint) }
 
 pub struct File { pub project:Project, path:PathBuf, baseline:Option<Vec<u8>>, saved:Option<Project> }
 fn manifest_path(path:&Path)->io::Result<PathBuf>{
@@ -178,8 +202,54 @@ impl File{
         Ok(path)
     }
     pub fn add_revision(&mut self,robot:u64,label:String,note:String,path:&Path)->io::Result<u64>{
+        self.add_revision_checked(robot,label,note,path,None)
+    }
+    pub fn add_revision_checked(&mut self,robot:u64,label:String,note:String,path:&Path,expected:Option<Fingerprint>)->io::Result<u64>{
         let link=Link::from_existing(self.base(),path)?;
-        self.project.add_revision(robot,label,note,link)
+        let fingerprint=Fingerprint::read(&link.resolve(self.base())?)?;
+        if expected.is_some_and(|f|f!=fingerprint){return Err(invalid("Inventory candidate changed; scan again"));}
+        let id=self.project.add_revision(robot,label,note,link)?;
+        let r=self.project.revisions.iter_mut().find(|r|r.id==id).unwrap();r.fingerprint=Some(fingerprint);r.fingerprint_origin=Some(FingerprintOrigin::Registered);
+        Ok(id)
+    }
+    /// A v1 revision has no historical fingerprint. Capture explicitly, never overwrite one.
+    pub fn capture_fingerprint(&mut self,id:u64)->io::Result<Fingerprint>{
+        let r=self.project.revision(id).ok_or_else(||invalid("Unknown revision"))?;
+        if r.fingerprint.is_some(){return Err(invalid("Fingerprint already recorded"));}
+        let f=Fingerprint::read(&self.available_path(id)?)?;
+        let r=self.project.revisions.iter_mut().find(|r|r.id==id).unwrap();r.fingerprint=Some(f);r.fingerprint_origin=Some(FingerprintOrigin::LegacyCapture);
+        Ok(f)
+    }
+    pub fn verify(&self,id:u64)->io::Result<Verification>{
+        let r=self.project.revision(id).ok_or_else(||invalid("Unknown revision"))?;
+        let actual=Fingerprint::read(&self.available_path(id)?)?;
+        Ok(match r.fingerprint{None=>Verification::Unrecorded(actual),Some(f) if f==actual=>Verification::Match(actual),Some(_)=>Verification::Changed(actual)})
+    }
+    pub fn verified_path(&self,id:u64)->io::Result<PathBuf>{
+        let path=self.available_path(id)?;
+        if self.project.revision(id).unwrap().fingerprint.is_some() && matches!(self.verify(id)?,Verification::Changed(_)){
+            return Err(invalid("Listing differs from recorded fingerprint; restore the original or register another copy"));
+        }
+        Ok(path)
+    }
+    /// Explicit relink only. Recorded content cannot be replaced by different content.
+    /// For legacy revisions without evidence, require an explicit acknowledgement.
+    pub fn relink(&mut self,id:u64,path:&Path,allow_unrecorded:bool)->io::Result<()>{
+        self.relink_checked(id,path,allow_unrecorded,None)
+    }
+    pub fn relink_checked(&mut self,id:u64,path:&Path,allow_unrecorded:bool,expected:Option<Fingerprint>)->io::Result<()>{
+        let old=self.project.revision(id).ok_or_else(||invalid("Unknown revision"))?;
+        let link=Link::from_existing(self.base(),path)?;
+        let actual=Fingerprint::read(&link.resolve(self.base())?)?;
+        if expected.is_some_and(|f|f!=actual){return Err(invalid("Inventory candidate changed; scan again"));}
+        match old.fingerprint{
+            Some(f) if f!=actual=>return Err(invalid("Relink candidate fingerprint differs")),
+            None if !allow_unrecorded=>return Err(invalid("No historical fingerprint; explicit confirmation required")),
+            _=>{}
+        }
+        if self.project.revisions.iter().any(|r|r.id!=id&&r.robot==old.robot&&r.listing==link){return Err(invalid("Listing already registered for robot"));}
+        let r=self.project.revisions.iter_mut().find(|r|r.id==id).unwrap();
+        r.listing=link;r.fingerprint=Some(actual);if r.fingerprint_origin.is_none(){r.fingerprint_origin=Some(FingerprintOrigin::LegacyRelink);}Ok(())
     }
     /// Existing manifest update uses a same-directory temp and optimistic byte check.
     /// Not a cross-process lock: do not edit the same project concurrently.

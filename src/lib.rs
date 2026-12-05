@@ -33,3 +33,5 @@ pub fn load(path: &Path) -> std::io::Result<Program> {
     let text = std::str::from_utf8(&bytes).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     Ok(parser::parse(text))
 }
+
+pub mod inventory;
