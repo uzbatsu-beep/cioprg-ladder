@@ -6,6 +6,7 @@
 pub mod ascii;
 pub mod builder;
 pub mod check;
+pub mod compare;
 pub mod html;
 pub mod instr;
 pub mod layout;

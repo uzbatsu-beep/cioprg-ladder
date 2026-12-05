@@ -1,3 +1,7 @@
+## Unreleased — COMPARE.01
+
+- Read-only two-listing comparison in shared Rust core and CLI: exact/destination candidates, ambiguous groups, source coordinates, order changes and direct TRACE accesses by side. CE-A01–16. GUI and transitive impact deferred to COMPARE.02–03.
+
 ## Unreleased — TRACE.01–03 Engineering Workspace
 
 - Typed dependency graph with AST logic, control/data distinction, per-lane transfers, stateful completion, model-specific flag effects and source-ordered writers.
