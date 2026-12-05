@@ -41,6 +41,7 @@ impl Document {
         let (notes,notes_error)=engineering::note_read(path);
         Ok(Self {path: path.to_owned(), program, index, trace: Default::default(), rows, geometry,names,notes,notes_error,name_errors,source_bytes,revision:0})
     }
+    pub fn same_source(&self,other:&Self)->bool { self.source_bytes==other.source_bytes }
     pub fn trace(&self) -> &cioprg_ladder::trace::Graph {
         self.trace.get_or_init(|| cioprg_ladder::trace::Graph::build(&self.program, cioprg_ladder::trace::Profile::Yrc1000))
     }

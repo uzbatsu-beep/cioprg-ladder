@@ -10,6 +10,7 @@ mod panels;
 mod theme;
 mod workspace;
 mod trace;
+mod compare;
 
 use eframe::egui;
 fn main() -> eframe::Result {

@@ -95,7 +95,7 @@ impl Help{
                         ui.small(if self.en{"Third-party manual text copies (not authenticated PDFs)"}else{"Текстовые копии руководств на сторонних ресурсах (не проверенные PDF)"});
                         for (name,url) in [("YRC1000",catalog::YRC_COPY),("DX200",catalog::DX200_COPY),("DX100 Rev2",catalog::DX100_COPY)]{external_link(ui,name,url,self.en);}
                     }
-                    if id=="home"{for (id,ru,en) in [("workspace","Рабочая область","Workspace"),("search","Поиск","Search"),("trace","TRACE","TRACE"),("examples","Учебные примеры","Examples"),("compat","Источники","Sources")]{if ui.link(if self.en{en}else{ru}).clicked(){*next=Some(Page::Topic(id));}}}
+                    if id=="home"{for (id,ru,en) in [("workspace","Рабочая область","Workspace"),("search","Поиск","Search"),("trace","TRACE","TRACE"),("compare","COMPARE","COMPARE"),("examples","Учебные примеры","Examples"),("compat","Источники","Sources")]{if ui.link(if self.en{en}else{ru}).clicked(){*next=Some(Page::Topic(id));}}}
                 }
             }
             Page::Diagnostic(code)=>{

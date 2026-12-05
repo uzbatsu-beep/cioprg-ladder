@@ -1,3 +1,7 @@
+## Unreleased — COMPARE.02
+
+- Independent GUI-NEXT baseline/candidate workspace, change and text filters, side-by-side native Ladder with source lines, direct access lists, diagnostics, snapshot-safe navigation and bilingual Help. CW-A01–09; manual Windows checks pending.
+
 ## Unreleased — COMPARE.01
 
 - Read-only two-listing comparison in shared Rust core and CLI: exact/destination candidates, ambiguous groups, source coordinates, order changes and direct TRACE accesses by side. CE-A01–16. GUI and transitive impact deferred to COMPARE.02–03.
