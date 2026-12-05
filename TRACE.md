@@ -78,3 +78,27 @@ cargo test --locked --release --test trace trace_local_listing_coverage -- --ign
 ```
 
 Keep production listings, name files and detailed engineering findings outside Git.
+
+
+## TRACE.03.B — Engineering workspace
+
+- The graph places causes left and effects right, keeps shared nodes unique, uses orthogonal links, adjustable zoom (50–150%), selection/path emphasis, and a distinct feedback marker. Feedback denotes structural cycles; potential relations remain marked.
+- Signal names and notes are read from the current document, including contact captions, selected address details and graph tooltips. Ladder continues to use its configured annotations.
+- For the selected address, the occurrence panel shows visible versus total graph read/write edges, with source-ordered lists independent of traversal limits. Each entry can jump to its LST source. For word queries the counts include constituent lane edges.
+- Opening TRACE from a Ladder occurrence preserves its section/network/line context. When the address is an arithmetic flag and the selected occurrence is a read, the panel offers the nearest strictly preceding write in listing order. Full write history remains accessible with before/at/after markers. This is source ordering; runtime reaching definitions are still outside this static model.
+- F1 while TRACE is active opens the bilingual engineering article. The article is also searchable from Engineering Help Center.
+
+### TRACE.03.C — Windows acceptance
+
+Use synthetic demo first, then the locally held engineering listing and private TA-01–10 report. Record PASS/FAIL for each case against the candidate build SHA. Additionally verify the following on Windows.
+
+| Check | Expected |
+|---|---|
+| Named root, contact and graph node | Address remains visible; imported names and user notes available; selection details update after name import |
+| Both, Path, Graph | Causes to the left, effects to the right; arrows follow dependency direction; path is highlighted, feedback marked; zoom and scrolling preserve selection |
+| Multiple writers with a small node limit | Counts identify hidden edges; opening all writes permits jumping to a source beyond the traversal limit |
+| Flag opened from an actual contact | Nearest strictly preceding writer shown with line; all writes before/after accessible; table-origin trace has no fabricated read context |
+| History, pin, reload | Root context survives history and pin; reload clears document-specific trace IDs |
+| F1 and Help search | TRACE help opens and includes scope, flag semantics, limits and occurrence navigation |
+
+Windows performance and manual TA-01–10 remain pending until performed on the candidate.

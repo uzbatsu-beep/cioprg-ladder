@@ -13,6 +13,7 @@ struct Pick { node: NodeId, edge: Option<EdgeId>, source: Option<Source> }
 #[derive(Clone, PartialEq, Eq)]
 struct Page {
     root: String,
+    origin: Option<Source>,
     direction: Direction,
     path: bool,
     target: String,
@@ -20,16 +21,42 @@ struct Page {
     view: View,
     pick: Option<Pick>,
     expanded: BTreeSet<(bool, EdgeId)>,
-    pinned: Option<String>,
+    pinned: Option<(String, Option<Source>)>,
 }
 
-#[derive(Default)]
 pub struct Workspace {
     page: Option<Page>,
     history: Vec<Page>,
     cache: Option<(String, Direction, Option<String>, Limits, TraceResult)>,
+    zoom: f32,
 }
 
+impl Default for Workspace {
+    fn default() -> Self { Self { page:None, history:Vec::new(), cache:None, zoom:1.0 } }
+}
+fn signal_label(doc: &Document, address: &str) -> String {
+    let name=doc.names.short(address).or_else(||doc.names.long(address));
+    name.map_or_else(||address.to_owned(),|n|format!("{address} · {n}"))
+}
+fn signal_details(doc: &Document, address: &str) -> String {
+    let mut text=signal_label(doc,address);
+    if let Some(long)=doc.names.long(address).filter(|n|Some(*n)!=doc.names.short(address)) {
+        text.push_str(&format!("
+{long}"));
+    }
+    if let Some(note)=doc.notes.signal(address) { text.push_str(&format!("
+Комментарий: {note}")); }
+    text
+}
+fn node_label(doc: &Document, g: &Graph, id: NodeId) -> String {
+    let pick=Pick{node:id,edge:None,source:g.nodes()[id].source};
+    match &g.nodes()[id].kind {
+        NodeKind::Signal{address,..}=>signal_label(doc,address),
+        NodeKind::Expression{logic:Logic::Contact|Logic::Not,..} =>
+            format!("{} {}",label(g,id),address_at(g,pick).map(|a|signal_label(doc,a)).unwrap_or_default()),
+        _=>label(g,id),
+    }
+}
 fn label(graph: &Graph, id: NodeId) -> String {
     match &graph.nodes()[id].kind {
         NodeKind::Signal { address, .. } => address.clone(),
@@ -63,7 +90,8 @@ fn relation(r: Relation) -> &'static str {
         Relation::CurrentValue => "Текущее значение", Relation::Completion => "Выход Q",
         Relation::Retained => "Сохранение значения", Relation::Set => "Установка",
         Relation::ResetLatch => "Сброс защёлки", Relation::History => "Предыдущее состояние",
-        Relation::Implicit(_) => "Неявный эффект", Relation::Unresolved => "Неизвестная связь",
+        Relation::Implicit(cioprg_ladder::signals::FlagEffect::Calculated) => "Вычисление флага",
+        Relation::Implicit(cioprg_ladder::signals::FlagEffect::Cleared) => "Сброс флага", Relation::Unresolved => "Неизвестная связь",
     }
 }
 fn boundary(b: &Boundary, g: &Graph) -> String {
@@ -79,8 +107,8 @@ fn boundary(b: &Boundary, g: &Graph) -> String {
     }
 }
 impl Page {
-    fn new(root: String, direction: Direction) -> Self {
-        Self { root, direction, path:false, target:String::new(), limits:Limits::default(),
+    fn new(root: String, direction: Direction, origin: Option<Source>) -> Self {
+        Self { root, origin, direction, path:false, target:String::new(), limits:Limits::default(),
             view:View::Tree, pick:None, expanded:Default::default(), pinned:None }
     }
 }
@@ -92,8 +120,9 @@ impl Workspace {
             self.history.push(page);
         }
     }
-    pub fn start(&mut self, root: String, direction: Direction) {
-        let mut page = Page::new(root, direction);
+    pub fn active(&self) -> bool { self.page.is_some() }
+    pub fn start(&mut self, root: String, direction: Direction, origin: Option<Source>) {
+        let mut page = Page::new(root, direction, origin);
         if let Some(old) = self.page.take() {
             page.pinned = old.pinned.clone();
             page.limits = old.limits;
@@ -129,15 +158,15 @@ impl Workspace {
         let mut back = false;
         let mut close = false;
         ui.horizontal_wrapped(|ui| {
-            ui.strong(format!("TRACE · {}",p.root));
-            if let Some(name) = doc.names.short(&p.root) { ui.label(name); }
+            ui.strong(format!("TRACE · {}",signal_label(doc,&p.root))).on_hover_text(signal_details(doc,&p.root));
+            if let Some(s)=p.origin { ui.small(format!("Контекст L{}",s.line)); }
             back = ui.add_enabled(!self.history.is_empty(),egui::Button::new("Назад")).clicked();
-            if let Some(pin) = p.pinned.clone() {
+            if let Some((pin,origin)) = p.pinned.clone() {
                 if ui.button(format!("К корню {pin}")).clicked() {
-                    p.root=pin; p.view=View::Tree; p.path=false; p.pick=None; p.expanded.clear();
+                    p.root=pin; p.origin=origin; p.view=View::Tree; p.path=false; p.pick=None; p.expanded.clear();
                 }
                 if ui.small_button("Открепить").clicked() { p.pinned=None; }
-            } else if ui.button("Закрепить корень").clicked() { p.pinned=Some(p.root.clone()); }
+            } else if ui.button("Закрепить корень").clicked() { p.pinned=Some((p.root.clone(),p.origin)); }
             close = ui.button("Закрыть TRACE").clicked();
         });
         if close { self.history.clear(); self.cache=None; return (true,None); }
@@ -166,7 +195,7 @@ impl Workspace {
             if let Some(pick)=p.pick {
                 if let Some(address)=address_at(g,pick) {
                     if address!=p.root && ui.button(format!("Исследовать {address}")).clicked() {
-                        p.root=address.to_owned(); p.view=View::Tree; p.path=false; p.pick=None; p.expanded.clear();
+                        p.root=address.to_owned(); p.origin=pick.source; p.view=View::Tree; p.path=false; p.pick=None; p.expanded.clear();
                     }
                 }
                 if let Some(s)=pick.source {
@@ -184,14 +213,32 @@ impl Workspace {
             self.cache=Some((p.root.clone(),p.direction,target,p.limits,result));
         }
         let r=&self.cache.as_ref().unwrap().4;
+        if p.view==View::Graph {
+            ui.horizontal(|ui| {
+                ui.label("Масштаб");
+                ui.add(egui::Slider::new(&mut self.zoom,0.5..=1.5).step_by(0.1).custom_formatter(|v,_|format!("{:.0}%",v*100.)));
+                if ui.small_button("100%").clicked(){self.zoom=1.;}
+                ui.label("Синий — путь / выбор · фиолетовый — обратная связь · ? — потенциальная связь");
+            });
+        }
         if p.view!=View::Ladder {
             egui::ScrollArea::both().id_salt("trace-results").show(ui,|ui| {
                 match &r.path {
-                    PathStatus::Found{potential,..} => {ui.label(if *potential {"Найден путь с потенциальной связью"} else {"Найден путь влияния"});}
+                    PathStatus::Found{potential,..} => {ui.label(if *potential {"Структурный путь с потенциальной связью"} else {"Структурный путь влияния"});}
                     PathStatus::NotFound=>{ui.label("Путь отсутствует в модели");}
                     PathStatus::Indeterminate=>{ui.label("Недостаточно данных для вывода о пути");}
                     PathStatus::NotRequested=>{}
                 }
+                if let PathStatus::Found{nodes,edges,..}=&r.path {
+                    ui.label(format!("Маршрут: {} узлов · {} связей",nodes.len(),edges.len()));
+                }else{
+                    ui.label(format!("{} узлов · {} связей · {} циклических компонент",r.nodes.len(),r.edges.len(),r.cycles.len()));
+                }
+                if !r.cycles.is_empty() {
+                    ui.small("Обратные связи описывают структуру программы.");
+                }
+                if let Some(note)=doc.notes.signal(&p.root) {ui.label(format!("Комментарий: {note}"));}
+                occurrence_summary(ui,doc,g,r,&mut p);
                 if !r.boundaries.is_empty() {
                     let limited=r.boundaries.contains(&Boundary::NodeLimit)||r.boundaries.contains(&Boundary::DepthLimit);
                     ui.collapsing(if limited {"Границы поиска · достигнут лимит"} else {"Границы модели"},|ui|{
@@ -207,12 +254,12 @@ impl Workspace {
                 }
                 if let Some(pick)=p.pick {
                     if matches!(g.nodes()[pick.node].kind,NodeKind::Instruction{..}) {
-                        ui.group(|ui| { ui.strong("Logic Inspector"); inspector(ui,g,&mut p,pick.node); });
+                        ui.group(|ui| { ui.strong("Logic Inspector"); inspector(ui,doc,g,&mut p,pick.node); });
                     }
                 }
                 match p.view {
-                    View::Tree=>tree(ui,g,r,&mut p),
-                    View::Graph=>diagram(ui,g,r,&mut p),
+                    View::Tree=>tree(ui,doc,g,r,&mut p),
+                    View::Graph=>diagram(ui,doc,g,r,&mut p,self.zoom),
                     View::Ladder=>{}
                 }
             });
@@ -225,6 +272,87 @@ impl Workspace {
     }
 }
 
+fn direct_edges(g: &Graph, address: &str, forward: bool) -> Vec<EdgeId> {
+    let mut ids: Vec<_> = g.signal_roots(address).into_iter().flat_map(|n|
+        if forward {g.outputs(n)} else {g.inputs(n)}).copied().collect();
+    ids.sort_by_key(|&id| (g.edges()[id].source,id));
+    ids
+}
+
+fn flag_read_context(g: &Graph, address: &str, source: Option<Source>) -> Option<Source> {
+    let s=source?;
+    if !matches!(address,"#51400"|"#51401"|"#51402") {return None}
+    direct_edges(g,address,true).iter().any(|&id| {
+        let read=g.edges()[id].source;
+        (read.section,read.network,read.line)==(s.section,s.network,s.line)
+    }).then_some(s)
+}
+
+fn preceding_flag_write(g: &Graph, address: &str, read: Source) -> Option<EdgeId> {
+    direct_edges(g,address,false).into_iter().rev().find(|&id| {
+        let s=g.edges()[id].source;
+        (s.section,s.line)<(read.section,read.line)
+    })
+}
+
+fn occurrence_summary(ui: &mut egui::Ui, doc: &Document, g: &Graph, r: &TraceResult, p: &mut Page) {
+    let (address,source)=p.pick.and_then(|pick|address_at(g,pick).map(|a|(a.to_owned(),pick.source)))
+        .unwrap_or_else(||(p.root.clone(),p.origin));
+    let root=g.signal_roots(&address);
+    if root.is_empty(){return}
+    let writes=direct_edges(g,&address,false);
+    let reads=direct_edges(g,&address,true);
+    let visible:BTreeSet<_>=match &r.path {
+        PathStatus::Found{edges,..}=>edges.iter().copied().collect(),
+        PathStatus::NotRequested=>r.edges.clone(),
+        _=>BTreeSet::new(),
+    };
+    let count=|ids:&[EdgeId]|ids.iter().filter(|id|visible.contains(id)).count();
+    let read_context=flag_read_context(g,&address,source).or_else(|| {
+        if address==p.root {flag_read_context(g,&address,p.origin)} else {None}
+    });
+    ui.group(|ui| {
+        ui.strong(signal_label(doc,&address)).on_hover_text(signal_details(doc,&address));
+        if let Some(note)=doc.notes.signal(&address) {ui.label(format!("Комментарий: {note}"));}
+        ui.label(format!("Связи записи: {} из {} · чтения: {} из {} в текущем результате",
+            count(&writes),writes.len(),count(&reads),reads.len()));
+        if matches!(address.as_str(),"#51400"|"#51401"|"#51402") {
+            ui.label("Арифметический флаг: записи рассматриваются во всей программе. Фактически действующую запись определяет цикл контроллера.");
+            if let Some(read)=read_context {
+                ui.label(format!("Контакт L{} · контекст порядка листинга",read.line));
+                if let Some(id)=preceding_flag_write(g,&address,read) {
+                    let e=&g.edges()[id];
+                    if ui.button(format!("Ближайшая предшествующая запись · {} · L{}",label(g,e.from),e.source.line)).clicked() {
+                        p.pick=Some(occurrence_pick(g,id,e.from));p.view=View::Ladder;
+                    }
+                }else{ui.label("До места чтения в листинге нет записи.");}
+            }else{ui.small("Выберите контакт флага в Ladder для контекста строки чтения.");}
+        }
+        for (forward,ids,title) in [(false,&writes,"Все записи"),(true,&reads,"Все чтения")] {
+            ui.collapsing(format!("{title} ({})",ids.len()),|ui|{
+                // This explicit occurrence list is independent of the graph budget.
+                let row_height=ui.text_style_height(&egui::TextStyle::Body)+8.;
+                egui::ScrollArea::vertical().id_salt(("trace-occurrences",&address,forward)).max_height(190.).show_rows(ui,row_height,ids.len(),|ui,range|{
+                    for &id in &ids[range] {
+                        let e=&g.edges()[id];let n=if forward{e.to}else{e.from};
+                        ui.horizontal(|ui| {
+                            if let Some(read)=read_context.filter(|_|!forward) {
+                                let pos=(e.source.section,e.source.line);
+                                let read_pos=(read.section,read.line);
+                                ui.small(if pos<read_pos{"До"}else if pos==read_pos{"В"}else{"После"});
+                            }
+                            occurrence(ui,doc,g,p,id,n);
+                        });
+                    }
+                });
+            });
+        }
+    });
+    if r.nodes.iter().any(|&n| matches!(&g.nodes()[n].kind,NodeKind::Signal{address,..} if matches!(address.as_str(),"#51400"|"#51401"|"#51402"))) {
+        ui.small("Результат может включать связи через глобальную запись арифметического флага; порядок его фактического изменения не вычисляется.");
+    }
+}
+
 fn occurrence_pick(g: &Graph, id: EdgeId, node: NodeId) -> Pick {
     let edge=&g.edges()[id];
     // A transfer operation may read and write on different LST lines (GSTR/GOUT).
@@ -234,17 +362,15 @@ fn occurrence_pick(g: &Graph, id: EdgeId, node: NodeId) -> Pick {
     } else { edge.source };
     Pick {node, edge:Some(id), source:Some(source)}
 }
-fn occurrence(ui:&mut egui::Ui,g:&Graph,p:&mut Page,id:EdgeId,node:NodeId) {
+fn occurrence(ui:&mut egui::Ui,doc:&Document,g:&Graph,p:&mut Page,id:EdgeId,node:NodeId) {
     let e=&g.edges()[id];
     let pick=occurrence_pick(g,id,node);
     let s=pick.source.unwrap();
     let qualifier=if e.certainty==Certainty::Potential {" · потенциальная связь"} else {""};
-    let name=match &g.nodes()[node].kind {
-        NodeKind::Expression{logic:Logic::Contact|Logic::Not,..} => format!("{} {}",label(g,node),address_at(g,pick).unwrap_or("")),
-        _=>label(g,node),
-    };
+    let name=node_label(doc,g,node);
     let caption=format!("{} · {} · L{}{}",relation(e.relation),name,s.line,qualifier);
-    if ui.selectable_label(p.pick==Some(pick),caption).clicked() {
+    let details=address_at(g,pick).map(|a|signal_details(doc,a)).unwrap_or_else(||name.clone());
+    if ui.add(egui::Button::new(caption).selected(p.pick==Some(pick)).truncate()).on_hover_text(format!("{details}\nLST · {}",s.line)).clicked() {
         p.pick=Some(pick);
         if matches!(g.nodes()[node].kind,NodeKind::Expression{logic:Logic::Contact|Logic::Not,..}) { p.view=View::Ladder; }
     }
@@ -253,24 +379,25 @@ fn occurrence(ui:&mut egui::Ui,g:&Graph,p:&mut Page,id:EdgeId,node:NodeId) {
     }
 }
 
-fn inspector(ui:&mut egui::Ui,g:&Graph,p:&mut Page,op:NodeId) {
+fn inspector(ui:&mut egui::Ui,doc:&Document,g:&Graph,p:&mut Page,op:NodeId) {
     let mut stack:Vec<_>=g.inputs(op).iter().rev().map(|&id|(id,0)).collect();
     let mut count=0;
     while let Some((id,depth))=stack.pop() {
         if count>=p.limits.nodes { ui.label("Достигнут лимит узлов инспектора"); break; }
         count+=1;
         let node=g.edges()[id].from;
-        ui.horizontal(|ui| {ui.add_space(12.*depth.min(16) as f32); occurrence(ui,g,p,id,node);});
+        ui.horizontal(|ui| {ui.add_space(12.*depth.min(16) as f32); occurrence(ui,doc,g,p,id,node);});
         if matches!(g.nodes()[node].kind,NodeKind::Expression{..}) {
             stack.extend(g.inputs(node).iter().rev().map(|&i|(i,depth+1)));
         }
     }
 }
 
-fn tree(ui:&mut egui::Ui,g:&Graph,r:&TraceResult,p:&mut Page) {
+fn tree(ui:&mut egui::Ui,doc:&Document,g:&Graph,r:&TraceResult,p:&mut Page) {
     if p.path {
-        if let PathStatus::Found{edges,..}=&r.path {
-            for &id in edges {ui.horizontal(|ui|occurrence(ui,g,p,id,g.edges()[id].to));}
+        if let PathStatus::Found{nodes,edges,..}=&r.path {
+            if let Some(&n)=nodes.first(){ui.strong(node_label(doc,g,n));}
+            for &id in edges {ui.horizontal(|ui|occurrence(ui,doc,g,p,id,g.edges()[id].to));}
         }
         return;
     }
@@ -298,7 +425,8 @@ fn tree(ui:&mut egui::Ui,g:&Graph,r:&TraceResult,p:&mut Page) {
                     let key=(forward,id);
                     if ui.small_button(if p.expanded.contains(&key) {"−"} else {"+"}).clicked() && !p.expanded.remove(&key) {p.expanded.insert(key);}
                 }
-                occurrence(ui,g,p,id,node);
+                if r.cycles.iter().any(|c|c.contains(&node)) {ui.small("↺").on_hover_text("Узел обратной связи");}
+                occurrence(ui,doc,g,p,id,node);
             });
             if p.expanded.contains(&(forward,id)) {
                 if let Some(children)=adj.get(&node) {stack.extend(children.iter().rev().map(|&(s,i,n)|(s,i,n,depth+1)));}
@@ -307,60 +435,95 @@ fn tree(ui:&mut egui::Ui,g:&Graph,r:&TraceResult,p:&mut Page) {
     }
 }
 
-// Lay out the bounded result by distance from the selected signal. Each node
-// appears once, so converging branches and feedback retain their identity.
-fn diagram(ui:&mut egui::Ui,g:&Graph,r:&TraceResult,p:&mut Page) {
+// Graph columns follow dependency direction. All nodes in the chosen
+// result remain selectable, including cyclic and convergent dependencies.
+fn columns(g:&Graph,r:&TraceResult,nodes:&[NodeId],edges:&[EdgeId]) -> BTreeMap<NodeId,i32> {
+    if let PathStatus::Found{nodes,..}=&r.path {
+        return nodes.iter().enumerate().map(|(i,&n)|(n,i as i32)).collect()
+    }
+    let mut level=BTreeMap::new();
+    for &root in &r.roots { level.insert(root,0); }
+    let allowed:BTreeSet<_>=edges.iter().copied().collect();
+    for forward in [false,true] {
+        let dist=if forward{&r.forward_depth}else{&r.backward_depth};
+        let mut visited:BTreeSet<_>=r.roots.iter().copied().collect();
+        let mut queue:VecDeque<_>=r.roots.iter().map(|&n|(n,0i32)).collect();
+        while let Some((n,d))=queue.pop_front() {
+            let list=if forward{g.outputs(n)}else{g.inputs(n)};
+            for &id in list {
+                if !allowed.contains(&id){continue}
+                let e=&g.edges()[id];
+                let next=if forward{e.to}else{e.from};
+                if dist.contains_key(&next)&&visited.insert(next){
+                    let depth=d+if forward{1}else{-1};
+                    level.entry(next).or_insert(depth);
+                    queue.push_back((next,depth));
+                }
+            }
+        }
+    }
+    for &n in nodes{level.entry(n).or_insert(0);}
+    level
+}
+
+fn diagram(ui:&mut egui::Ui,doc:&Document,g:&Graph,r:&TraceResult,p:&mut Page,zoom:f32) {
     let (nodes,edges):(Vec<_>,Vec<_>)=match &r.path {
         PathStatus::Found{nodes,edges,..}=>(nodes.clone(),edges.clone()),
         PathStatus::NotRequested=>(r.nodes.iter().copied().collect(),r.edges.iter().copied().collect()),
         _=>return,
     };
-    let mut neighbors:BTreeMap<NodeId,Vec<NodeId>>=BTreeMap::new();
-    for &id in &edges {
-        let e=&g.edges()[id];
-        neighbors.entry(e.from).or_default().push(e.to);
-        neighbors.entry(e.to).or_default().push(e.from);
-    }
-    let mut level=BTreeMap::new();
-    let mut queue=VecDeque::new();
-    for &root in &r.roots {level.insert(root,0usize); queue.push_back(root);}
-    while let Some(n)=queue.pop_front(){
-        let next=level[&n]+1;
-        for &v in neighbors.get(&n).into_iter().flatten() {
-            if let std::collections::btree_map::Entry::Vacant(entry)=level.entry(v) {
-                entry.insert(next); queue.push_back(v);
-            }
-        }
-    }
+    let level=columns(g,r,&nodes,&edges);
+    let min=level.values().copied().min().unwrap_or(0);
+    let max=level.values().copied().max().unwrap_or(0);
     let mut rows=BTreeMap::new();
     let mut positions=BTreeMap::new();
     for n in nodes {
-        let column=level.get(&n).copied().unwrap_or(0);
+        let column=level[&n]-min;
         let row=rows.entry(column).or_insert(0usize);
-        positions.insert(n,egui::vec2(column as f32*190.,*row as f32*66.));
+        positions.insert(n,egui::vec2(column as f32*246.*zoom,*row as f32*82.*zoom));
         *row+=1;
     }
-    let extent=egui::vec2(rows.keys().next_back().copied().unwrap_or(0) as f32*190.+150.,
-                           rows.values().max().copied().unwrap_or(1) as f32*66.);
+    let extent=egui::vec2(((max-min) as f32*246.+240.)*zoom,
+                           rows.values().max().copied().unwrap_or(1) as f32*82.*zoom);
     let (area,_)=ui.allocate_exact_size(extent,egui::Sense::hover());
-    let rect=|n:&NodeId|egui::Rect::from_min_size(area.min+positions[n],egui::vec2(132.,34.));
+    let rect=|n:&NodeId|egui::Rect::from_min_size(area.min+positions[n],egui::vec2(196.*zoom,54.*zoom));
+    let cycle:BTreeMap<_,_>=r.cycles.iter().enumerate().flat_map(|(i,c)|c.iter().map(move |&n|(n,i))).collect();
+    let accent=if ui.visuals().dark_mode{egui::Color32::from_rgb(100,181,255)}else{egui::Color32::from_rgb(0,91,180)};
+    let feedback=if ui.visuals().dark_mode{egui::Color32::from_rgb(211,158,255)}else{egui::Color32::from_rgb(125,62,166)};
     for &id in &edges {
         let e=&g.edges()[id];
         let a=rect(&e.from); let b=rect(&e.to);
-        let (from,to)=if a.left()<b.left(){(a.right_center(),b.left_center())}
-            else if a.left()>b.left(){(a.left_center(),b.right_center())}
-            else if a.top()<b.top(){(a.center_bottom(),b.center_top())}
-            else{(a.center_top(),b.center_bottom())};
         let potential=e.certainty==Certainty::Potential;
-        let color=if potential {ui.visuals().warn_fg_color} else {ui.visuals().text_color()};
-        ui.painter().arrow(from,to-from,egui::Stroke::new(1.,color));
+        let cyclic=cycle.get(&e.from).is_some_and(|c|cycle.get(&e.to)==Some(c));
+        let focused=p.path||p.pick.is_some_and(|s|s.edge==Some(id)||s.node==e.from||s.node==e.to);
+        let color=if potential {ui.visuals().warn_fg_color} else if focused{accent}else if cyclic{feedback}else{ui.visuals().text_color().gamma_multiply(0.55)};
+        let stroke=egui::Stroke::new(if focused{2.5}else{1.2}*zoom,color);
+        if e.from==e.to {
+            let from=a.right_center(); let to=a.right_top();
+            let x=from.x+18.*zoom;
+            ui.painter().line_segment([from,egui::pos2(x,from.y)],stroke);
+            ui.painter().line_segment([egui::pos2(x,from.y),egui::pos2(x,to.y)],stroke);
+            ui.painter().arrow(egui::pos2(x,to.y),to-egui::pos2(x,to.y),stroke);
+            continue
+        }
+        let (from,to,x)=if a.left()<b.left(){(a.right_center(),b.left_center(),(a.right()+b.left())/2.)}
+            else if a.left()>b.left(){(a.left_center(),b.right_center(),(a.left()+b.right())/2.)}
+            else{(a.right_center(),b.right_center(),a.right()+22.*zoom)};
+        let corner1=egui::pos2(x,from.y);let corner2=egui::pos2(x,to.y);
+        ui.painter().line_segment([from,corner1],stroke);
+        ui.painter().line_segment([corner1,corner2],stroke);
+        ui.painter().arrow(corner2,to-corner2,stroke);
         if potential {
-            ui.painter().text(from+(to-from)*0.5,egui::Align2::CENTER_CENTER,"?",egui::FontId::proportional(14.),color);
+            ui.painter().text(corner2,egui::Align2::CENTER_CENTER,"?",egui::FontId::proportional(14.*zoom),color);
         }
     }
     for (&node,_) in &positions {
         let selected=p.pick.is_some_and(|s|s.node==node);
-        let response=ui.put(rect(&node),egui::Button::new(label(g,node)).selected(selected));
+        let caption=node_label(doc,g,node);
+        let text=if caption.chars().count()>42 {format!("{}…",caption.chars().take(41).collect::<String>())}else{caption.clone()};
+        let text=if cycle.contains_key(&node){format!("↺ {text}")}else{text};
+        let details=address_at(g,Pick{node,edge:None,source:g.nodes()[node].source}).map(|a|signal_details(doc,a)).unwrap_or(caption);
+        let response=ui.put(rect(&node),egui::Button::new(egui::RichText::new(text).size(13.*zoom)).truncate().selected(selected||r.roots.contains(&node))).on_hover_text(details);
         if response.clicked() && !selected {
             p.pick=Some(Pick{node,edge:None,source:g.nodes()[node].source});
         }
@@ -387,14 +550,42 @@ mod tests {
         assert_eq!(contact.source.unwrap().line,21);
     }
     #[test]
+    fn flag_context_keeps_all_writers_and_uses_strict_source_order() {
+        let prog=cioprg_ladder::parser::parse("/CIOPRG YAS\nPART 1\nSTR #10010\nADD M001,M002,M003\nSTR #51400\nOUT #20010\nSTR #10011\nSHL M001,1,M004\nEND\n");
+        let g=Graph::build(&prog,Profile::Yrc1000);
+        let reads=direct_edges(&g,"#51400",true);
+        let context=flag_read_context(&g,"#51400",Some(g.edges()[reads[0]].source)).unwrap();
+        assert_eq!(context.line,5);
+        let write=preceding_flag_write(&g,"#51400",context).unwrap();
+        assert_eq!(g.edges()[write].source.line,4);
+        assert_eq!(direct_edges(&g,"#51400",false).len(),2);
+        assert!(flag_read_context(&g,"#51400",Some(g.edges()[write].source)).is_none());
+        let empty=g.trace("#51400",Direction::Backward,Limits{depth:1,nodes:1});
+        assert!(empty.edges.is_empty());
+        assert_eq!(direct_edges(&g,"#51400",false).len(),2);
+    }
+
+    #[test]
+    fn graph_places_causes_left_and_effects_right() {
+        let prog=cioprg_ladder::parser::parse("/CIOPRG YAS\nPART 1\nSTR #10010\nOUT #70010\nSTR #70010\nOUT #20010\nEND\n");
+        let g=Graph::build(&prog,Profile::Yrc1000);
+        let r=g.trace("#70010",Direction::Both,Limits::default());
+        let nodes=r.nodes.iter().copied().collect::<Vec<_>>();
+        let edges=r.edges.iter().copied().collect::<Vec<_>>();
+        let level=columns(&g,&r,&nodes,&edges);
+        assert!(level[&g.signal("#10010").unwrap()]<0);
+        assert_eq!(level[&g.signal("#70010").unwrap()],0);
+        assert!(level[&g.signal("#20010").unwrap()]>0);
+    }
+    #[test]
     fn new_focus_retains_pinned_root_and_previous_occurrence() {
         let mut w=Workspace::default();
-        w.start("#10010".into(),Direction::Backward);
+        w.start("#10010".into(),Direction::Backward,None);
         let p=w.page.as_mut().unwrap();
-        p.pinned=Some(p.root.clone());
+        p.pinned=Some((p.root.clone(),p.origin));
         p.pick=Some(Pick{node:7,edge:Some(3),source:Some(Source{section:0,network:2,line:9,operand:Some(0),lane:None})});
         let old=p.clone();
-        w.start("#20010".into(),Direction::Forward);
+        w.start("#20010".into(),Direction::Forward,None);
         assert_eq!(w.page.as_ref().unwrap().pinned,old.pinned);
         assert!(w.history.last()==Some(&old));
     }

@@ -97,7 +97,7 @@ impl App{
     }
     fn action(&mut self,action:Action){
         match action{
-            Action::Trace(addr, direction)=>self.trace.start(addr,direction),
+            Action::Trace(addr, direction, source)=>self.trace.start(addr,direction,source),
             Action::Help(page,param)=>{self.help.open(page,param);self.show_library=true;}
             Action::Jump(key,line)=>{self.jump(key,Some(line));self.record();}
             Action::Source(key,line)=>{self.signal=None;self.jump(key,Some(line));self.ladder.keep_viewport();self.record();}
@@ -214,7 +214,11 @@ impl eframe::App for App{
         if ctx.input(|i|i.key_pressed(Key::F5)){self.reload();}
         if ctx.input(|i|i.key_pressed(Key::F1)){
             if !self.show_library{
-                let(page,param)=crate::help::context::resolve(self.document.as_ref(),self.selected,self.source,self.ladder.picked.as_ref(),self.signal.is_some(),self.search_focused);
+                let(page,param)=if self.trace.active() {
+                    (crate::help::catalog::Page::Topic("trace"),None)
+                } else {
+                    crate::help::context::resolve(self.document.as_ref(),self.selected,self.source,self.ladder.picked.as_ref(),self.signal.is_some(),self.search_focused)
+                };
                 self.help.open(page,param);
             }
             self.show_library=true;
