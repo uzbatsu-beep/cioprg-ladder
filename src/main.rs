@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         "ascii" | "text" | "dump" => cmd_ascii(&args[1..]),
         "find" | "search" | "xref" => cmd_find(&args[1..]),
         "check" | "lint" => cmd_check(&args[1..]),
+        "compare" => cmd_compare(&args[1..]),
         "open" | "show" => cmd_open(&args[1..]),
         "selftest" => cmd_selftest(&args[1..]),
         "names" => cmd_names(&args[1..]),
@@ -60,6 +61,7 @@ fn usage() {
   ladder open   <CIOPRG.LST>                 собрать и сразу открыть в браузере
   ladder ascii  <CIOPRG.LST> [-o out.txt]    текстовый вид лестницы в терминал/файл
   ladder find   <CIOPRG.LST> <значение...>   найти цепи по адресу, инструкции или операнду
+  ladder compare <before.lst> <after.lst>   сравнить две версии (YRC1000, только чтение)
   ladder check  <CIOPRG.LST>                 статистика, замечания и проверка round-trip
   ladder selftest <CIOPRG.LST>               случайная проверка дерева против списка инструкций
   ladder names  <IONAME.DAT> [адрес...]      показать имена сигналов из файла имён
@@ -195,6 +197,54 @@ fn cmd_find(args: &[String]) -> Result<(), String> {
     if !p.warnings.is_empty() || !index.warnings.is_empty() {
         eprintln!("ВНИМАНИЕ: неполный анализ; найденные ссылки не гарантируют полноту.");
     }
+    Ok(())
+}
+
+fn cmd_compare(args: &[String]) -> Result<(), String> {
+    use cioprg_ladder::{compare::{self, Change}, trace::Profile};
+    if args.len() != 2 {
+        return Err("использование: ladder compare <before.lst> <after.lst>".into());
+    }
+    let before = load(&args[0])?;
+    let after = load(&args[1])?;
+    let result = compare::compare(&before, &after, Profile::Yrc1000);
+    println!("COMPARE | YRC1000 | static structural comparison");
+    println!("BEFORE: {} | AFTER: {}", args[0], args[1]);
+    println!("Header changed: {}", result.header_changed);
+    for section in &result.sections {
+        println!("SECTION {} {:?} BEFORE={:?} AFTER={:?} messages_changed={} end_changed={} reordered={}",
+            section.title, section.change, section.before.map(|i| i+1),
+            section.after.map(|i| i+1), section.messages_changed, section.end_changed, section.reordered);
+        if section.messages_changed || matches!(section.change, Change::Added | Change::Removed | Change::Ambiguous) {
+            for (label, source, index) in [("BEFORE", &before, section.before), ("AFTER", &after, section.after)] {
+                if let Some(i) = index {
+                    for message in &source.sections[i].messages { println!("  {label} message: {message}"); }
+                }
+            }
+        }
+        for n in &section.networks {
+            if n.change == Change::Unchanged && !n.reordered && !n.notes_changed { continue; }
+            println!("  {:?} match={:?} reordered={} notes_changed={}", n.change, n.matched_by, n.reordered, n.notes_changed);
+            for (label, side) in [("BEFORE", &n.before), ("AFTER", &n.after)] {
+                if let Some(net) = side {
+                    println!("    {label} network={} line={} potential={}", net.location.network, net.location.line, net.access.potential);
+                    for line in net.text.lines() { println!("      {line}"); }
+                    println!("      reads={:?} writes={:?} implicit={:?}", net.access.reads, net.access.writes, net.access.implicit_writes);
+                }
+            }
+        }
+    }
+    for kind in [Change::Unchanged, Change::Modified, Change::Added, Change::Removed, Change::Ambiguous] {
+        println!("{kind:?}: {}", result.networks().filter(|n| n.change == kind).count());
+    }
+    println!("Reordered: {}", result.networks().filter(|n| n.reordered).count());
+    for (label, diagnostics) in [("BEFORE", &result.before_diagnostics), ("AFTER", &result.after_diagnostics)] {
+        for d in diagnostics { println!("{label} diagnostic {:?}: {}", d.source, d.message); }
+    }
+    if result.incomplete() {
+        return Err("ANALYSIS: COMPARE REVIEW REQUIRED (diagnostics or ambiguous matches)".into());
+    }
+    println!("COMPARE COMPLETE (structural scope only; no runtime equivalence claim)");
     Ok(())
 }
 

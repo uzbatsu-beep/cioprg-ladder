@@ -214,3 +214,7 @@ TE-A01–12 implemented as integration tests in tests/trace.rs. Run cargo test -
 ## TRACE.02–03 and release candidate
 
 PR #27–29 merged. Main run 47493522257: both Windows jobs SUCCESS. Local core TA-01–09 9/9 PASS on an engineering listing; TA-10 Linux core timing is not a Windows UI measurement. Manual TRACE acceptance remains pending (see TRACE.md). Do not include private listings or detailed engineering reports in the repository or release ZIP. Primary package includes TRACE.md and release notes; existing QA-02 and package tests remain required.
+
+## COMPARE.01
+
+Run cargo test --locked --test compare (CE-A01–16) and the existing full Windows CI. No real production fixtures included. See COMPARE.md for scope and ambiguity/coverage rules.

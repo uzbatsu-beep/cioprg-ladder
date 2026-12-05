@@ -71,3 +71,11 @@ GUI-NEXT основной с момента merge cutover; Win32 временн�
 | TRACE.03 | Coverage, real YRC1000 engineering tasks, performance and Help | A: merged in PR #28; B: merged in PR #29; C: local core acceptance 9/9 PASS, Windows manual acceptance pending |
 
 See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in TRACE.01.
+
+## COMPARE
+
+- COMPARE.01 — общий Rust engine и CLI; CE-A01–16.
+- COMPARE.02 — рабочее окно baseline/candidate, изменения и Ladder side-by-side.
+- COMPARE.03 — TRACE impact analysis, отчёт и Windows-приёмка.
+
+См. [COMPARE.md](COMPARE.md).

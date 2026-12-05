@@ -41,6 +41,7 @@ flowchart LR
 ```powershell
 .\ladder-next.exe samples/demo.lst
 .\ladder.exe check samples/demo.lst
+.\ladder.exe compare samples/demo.lst samples/demo.lst
 .\ladder.exe selftest samples/demo.lst
 .\ladder.exe build samples/demo.lst -o demo-preview.html
 .\ladder.exe ascii samples/demo.lst -o demo-preview.txt
@@ -68,6 +69,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 |---|---|
 | [ROADMAP.md](ROADMAP.md) | Этапы стабилизации и развитие |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Модули, данные, ограничения |
+| [COMPARE.md](COMPARE.md) | Сравнение версий CIOPRG и инженерный анализ |
 | [TRACE.md](TRACE.md) | Трассировка сигналов, границы семантики и приёмка |
 | [TESTING.md](TESTING.md) | Автоматическая и ручная приёмка |
 | [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | Открытые дефекты и риски |
