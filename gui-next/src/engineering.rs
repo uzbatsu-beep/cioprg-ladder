@@ -7,12 +7,16 @@ use std::{io::{self,Write},path::{Path,PathBuf}};
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum Target { Network(Network), Signal(String) }
 #[derive(Clone,Debug)]
-pub enum Action { Help(crate::help::catalog::Page,Option<usize>), Jump(Network,usize), Source(Network,usize), SearchHit(usize), SelectSignal(String), Search(String), Edit(Target) }
+pub enum Action { Trace(String,cioprg_ladder::trace::Direction), Help(crate::help::catalog::Page,Option<usize>), Jump(Network,usize), Source(Network,usize), SearchHit(usize), SelectSignal(String), Search(String), Edit(Target) }
 
 pub fn menu(ui:&mut egui::Ui, target:Target, action:&mut Option<Action>) {
     if ui.button("Комментарий…").clicked(){*action=Some(Action::Edit(target.clone()));ui.close();}
     if let Target::Signal(addr)=target{
         ui.separator();
+        use cioprg_ladder::trace::Direction;
+        for (title, direction) in [("Что влияет на сигнал?", Direction::Backward), ("На что влияет сигнал?", Direction::Forward)] {
+            if ui.button(title).clicked() { *action = Some(Action::Trace(addr.clone(), direction)); ui.close(); }
+        }
         for (title,prefix) in [("Найти использования","addr:"),("Найти чтения","read:"),("Найти записи","write:")]{
             if ui.button(title).clicked(){*action=Some(Action::Search(format!("{prefix}{addr}")));ui.close();}
         }

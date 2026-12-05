@@ -9,6 +9,7 @@ mod ladder;
 mod panels;
 mod theme;
 mod workspace;
+mod trace;
 
 use eframe::egui;
 fn main() -> eframe::Result {

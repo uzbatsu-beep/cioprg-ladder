@@ -90,6 +90,8 @@ impl Graph {
     }
     pub fn nodes(&self) -> &[Node] { &self.nodes }
     pub fn edges(&self) -> &[Edge] { &self.edges }
+    /// Incoming dependencies in build order, including operand-specific provenance.
+    pub fn inputs(&self, id: NodeId) -> &[EdgeId] { &self.incoming[id] }
     pub fn diagnostics(&self) -> &[Diagnostic] { &self.diagnostics }
     pub fn profile(&self) -> Profile { self.profile }
     pub fn node(&self, id: NodeId) -> Option<&Node> { self.nodes.get(id) }

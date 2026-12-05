@@ -11,6 +11,7 @@ pub struct Document {
     pub path: PathBuf,
     pub program: Program,
     pub index: Index,
+    trace: std::cell::OnceCell<cioprg_ladder::trace::Graph>,
     pub rows: Vec<Vec<(Network, String)>>,
     pub geometry: crate::ladder::Cache,
     pub names:Names,
@@ -38,7 +39,10 @@ impl Document {
         let geometry = crate::ladder::Cache::new(&program);
         let (names,name_errors)=engineering::auto_names(path);
         let (notes,notes_error)=engineering::note_read(path);
-        Ok(Self {path: path.to_owned(), program, index, rows, geometry,names,notes,notes_error,name_errors,source_bytes,revision:0})
+        Ok(Self {path: path.to_owned(), program, index, trace: Default::default(), rows, geometry,names,notes,notes_error,name_errors,source_bytes,revision:0})
+    }
+    pub fn trace(&self) -> &cioprg_ladder::trace::Graph {
+        self.trace.get_or_init(|| cioprg_ladder::trace::Graph::build(&self.program, cioprg_ladder::trace::Profile::Yrc1000))
     }
     pub fn first(&self) -> Option<Network> {
         self.rows.iter().find_map(|r| r.first().map(|v| v.0))

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 pub struct App {
     document:Option<Document>,
     selected:Option<Network>,
+    trace:crate::trace::Workspace,
     source:Option<usize>,
     filter:String,
     query:String,
@@ -27,7 +28,7 @@ impl App{
         let error=error.or(workspace_error);
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx,settings);
-        let mut app=Self{document:None,selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
+        let mut app=Self{document:None,trace:Default::default(),selected:None,source:None,filter:String::new(),query:String::new(),hits:Vec::new(),
             tab:Tab::Signals,settings,error,workspace,saved_workspace:workspace,show_library:library,library_only:library,ladder:crate::ladder::View::default(),editor:None,history:History::default(),signal:None,hit_pos:None,signal_filter:String::new(),signal_sort:0,signal_kind:0,help:crate::help::Help::default(),search_focused:false,focus_search:false};
         if let Some(path)=initial {app.open(path);}
         app
@@ -38,6 +39,7 @@ impl App{
             Ok(doc)=>{
                 self.selected=doc.first();
                 self.document=Some(doc);
+                self.trace=Default::default();
                 self.ladder.reset_document();
                 self.source=None;
                 self.filter.clear();
@@ -56,7 +58,7 @@ impl App{
     }
     fn close_document(&mut self){
         if self.editor.is_some(){self.error=Some("Сначала закройте редактор комментария".into());return;}
-        self.document=None;self.selected=None;self.source=None;self.ladder.reset_document();
+        self.trace=Default::default();self.document=None;self.selected=None;self.source=None;self.ladder.reset_document();
         self.filter.clear();self.query.clear();self.hits.clear();self.history=History::default();self.signal=None;self.hit_pos=None;
     }
     fn find(&mut self){
@@ -95,6 +97,7 @@ impl App{
     }
     fn action(&mut self,action:Action){
         match action{
+            Action::Trace(addr, direction)=>self.trace.start(addr,direction),
             Action::Help(page,param)=>{self.help.open(page,param);self.show_library=true;}
             Action::Jump(key,line)=>{self.jump(key,Some(line));self.record();}
             Action::Source(key,line)=>{self.signal=None;self.jump(key,Some(line));self.ladder.keep_viewport();self.record();}
@@ -297,6 +300,17 @@ impl eframe::App for App{
         }
         egui::CentralPanel::default().show(ui,|ui|{
             if let Some(doc)=&self.document{
+                let (ladder, source) = self.trace.show(ui, doc);
+                if let Some(s) = source {
+                    if let Some(offset) = doc.program.sections[s.section].rungs.iter().position(|r| r.index == s.network) {
+                        let key = Network { section: s.section, offset };
+                        self.selected = Some(key);
+                        self.source = Some(s.line);
+                        self.ladder.select_line(doc, key, s.line);
+                        self.history.record(Location { network:key, line:Some(s.line) });
+                    }
+                }
+                if !ladder { return; }
                 let previous=self.ladder.picked.clone();
                 let changed=self.ladder.show(ui,doc,&mut self.selected,self.settings,&mut self.workspace,self.source,&mut action);
                 if changed||self.ladder.picked!=previous{
