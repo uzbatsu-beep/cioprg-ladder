@@ -10,6 +10,7 @@
 
 - Чтение резервных копий, заголовков, PART, ALARM/MESSAGE; построение Ladder из списка инструкций.
 - Нативный Windows GUI: схема, мнемоники, список сетей, индекс сигналов, справочник инструкций RU/EN, поиск, имена и локальные комментарии.
+- WORKSPACE в GUI-NEXT: локальные проекты, роботы и версии резервных копий, переходы в Ladder/TRACE и COMPARE. См. [WORKSPACE.md](WORKSPACE.md).
 - COMPARE в GUI-NEXT: сравнение двух LST, фильтры и Ladder до/после, переход к исходной сети, анализ потенциальных последствий Impact и TXT-отчёт. См. [COMPARE.md](COMPARE.md).
 - TRACE в GUI-NEXT: причины и последствия сигнала, поиск направленного пути, дерево/граф/Ladder, исследование булевых условий и переходы к местам чтения и записи. См. [TRACE.md](TRACE.md).
 - CLI и автономный HTML/SVG для просмотра без сервера.
@@ -71,6 +72,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 |---|---|
 | [ROADMAP.md](ROADMAP.md) | Этапы стабилизации и развитие |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Модули, данные, ограничения |
+| [WORKSPACE.md](WORKSPACE.md) | Локальные проекты и каталог версий |
 | [COMPARE.md](COMPARE.md) | Сравнение версий CIOPRG и инженерный анализ |
 | [TRACE.md](TRACE.md) | Трассировка сигналов, границы семантики и приёмка |
 | [TESTING.md](TESTING.md) | Автоматическая и ручная приёмка |

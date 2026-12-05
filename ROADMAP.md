@@ -79,3 +79,11 @@ See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in T
 - COMPARE.03 — TRACE impact analysis, отчёт, CI-A01–14/CI-W01–02; manual Windows acceptance pending.
 
 См. [COMPARE.md](COMPARE.md).
+
+## WORKSPACE
+
+- WORKSPACE.01 — локальный каталог проектов/роботов/версий и интеграция Ladder, TRACE, COMPARE; кандидат, WE-A01–09/WE-W01–03.
+- WORKSPACE.02 — инвентаризация, восстановление ссылок и provenance версий.
+- WORKSPACE.03 — инженерная приёмка и проектные отчёты.
+
+См. [WORKSPACE.md](WORKSPACE.md).

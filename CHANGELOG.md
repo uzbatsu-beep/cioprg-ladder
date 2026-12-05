@@ -1,3 +1,7 @@
+## Unreleased — WORKSPACE.01
+
+- Локальный манифест инженерного проекта, роботы и версии LST, переносимые ссылки, явное сохранение, проверка доступности и переходы в Ladder/COMPARE/Impact; WE-A01–09 и WE-W01–03. Ручная Windows-приёмка открыта.
+
 ## Unreleased — COMPARE.03
 
 - Bounded dual-snapshot forward impact from changed writes, context reads, per-side observations and source witnesses; all/selected scope; GUI and CLI TXT report. CI-A01–14, CI-W01–02. Real local listing smoke passed; manual Windows acceptance pending.

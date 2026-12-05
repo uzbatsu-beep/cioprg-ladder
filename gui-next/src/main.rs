@@ -9,6 +9,7 @@ mod ladder;
 mod panels;
 mod theme;
 mod workspace;
+mod project;
 mod trace;
 mod compare;
 mod impact;

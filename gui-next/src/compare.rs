@@ -138,6 +138,15 @@ impl Workspace {
             Err(e)=>self.set_error(format!("{}: не удалось открыть {}: {e}",side.title(),path.display())),
         }
     }
+    /// Transactional pair selection from a project; failed load preserves both snapshots.
+    pub fn open_pair(&mut self,before:&Path,after:&Path)->Result<(),String>{
+        for p in [before,after]{
+            if !std::fs::metadata(p).map_err(|e|format!("{}: {e}",p.display()))?.is_file(){return Err(format!("{}: не файл",p.display()));}
+        }
+        let b=Document::open(before).map_err(|e|format!("Baseline: {e}"))?;
+        let a=Document::open(after).map_err(|e|format!("Candidate: {e}"))?;
+        self.docs=[Some(b),Some(a)];self.error=None;self.rebuild();self.active=true;Ok(())
+    }
     fn pick(&mut self, side: Side) {
         if let Some(path)=rfd::FileDialog::new().add_filter("CIOPRG.LST",&["lst","LST"]).pick_file() {
             self.replace(side,&path);
@@ -500,6 +509,16 @@ mod tests {
         assert!(!output.shapes.is_empty());
         output.drop_without_applying_deltas();
         assert!(w.impact.active);
+    }
+    #[test]
+    fn we_w03_project_pair_atomic_open(){
+        let f=Fixture::new();let mut w=pair(&f);
+        let old=w.revision;
+        let a=w.document(Side::Before).unwrap().path.clone();
+        let b=w.document(Side::After).unwrap().path.clone();
+        assert!(w.open_pair(&a,&f.dir.join("missing.lst")).is_err());assert_eq!(w.revision,old);
+        w.open_pair(&b,&a).unwrap();assert!(w.active);assert_ne!(w.revision,old);
+        assert_eq!(w.document(Side::Before).unwrap().path,b);
     }
 
 }
