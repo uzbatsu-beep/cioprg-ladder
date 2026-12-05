@@ -391,6 +391,12 @@ impl View {
             response.context_menu(|ui|{
                 if let Some(target)=self.context.clone(){
                     engineering::menu(ui,target,action);
+                    if let Some(Action::Trace(_,_,source))=action {
+                        *source=self.picked.as_ref().and_then(|p| Some(cioprg_ladder::trace::Source {
+                            section:p.network.section, network:doc.rung(p.network)?.index,
+                            line:p.line?, operand:p.parameter, lane:None,
+                        }));
+                    }
                     if ui.button("Справка по инструкции").clicked(){
                         let (page,param)=crate::help::context::resolve(Some(doc),*selected,self.picked.as_ref().and_then(|p|p.line),self.picked.as_ref(),false,false);
                         *action=Some(Action::Help(page,param));ui.close();
