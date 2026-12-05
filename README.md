@@ -10,7 +10,7 @@
 
 - Чтение резервных копий, заголовков, PART, ALARM/MESSAGE; построение Ladder из списка инструкций.
 - Нативный Windows GUI: схема, мнемоники, список сетей, индекс сигналов, справочник инструкций RU/EN, поиск, имена и локальные комментарии.
-- COMPARE в GUI-NEXT: сравнение двух LST, фильтры и Ladder до/после, переход к исходной сети. См. [COMPARE.md](COMPARE.md).
+- COMPARE в GUI-NEXT: сравнение двух LST, фильтры и Ladder до/после, переход к исходной сети, анализ потенциальных последствий Impact и TXT-отчёт. См. [COMPARE.md](COMPARE.md).
 - TRACE в GUI-NEXT: причины и последствия сигнала, поиск направленного пути, дерево/граф/Ladder, исследование булевых условий и переходы к местам чтения и записи. См. [TRACE.md](TRACE.md).
 - CLI и автономный HTML/SVG для просмотра без сервера.
 - Исходный CIOPRG.LST не записывается; экспорт создаёт только новые файлы. Комментарии хранятся отдельно в notes.tsv.
@@ -43,6 +43,7 @@ flowchart LR
 .\ladder-next.exe samples/demo.lst
 .\ladder.exe check samples/demo.lst
 .\ladder.exe compare samples/demo.lst samples/demo.lst
+.\ladder.exe impact samples/timer.lst samples/timer.lst --depth 2 --nodes 250
 .\ladder.exe selftest samples/demo.lst
 .\ladder.exe build samples/demo.lst -o demo-preview.html
 .\ladder.exe ascii samples/demo.lst -o demo-preview.txt

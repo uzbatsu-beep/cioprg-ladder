@@ -11,6 +11,7 @@ mod theme;
 mod workspace;
 mod trace;
 mod compare;
+mod impact;
 
 use eframe::egui;
 fn main() -> eframe::Result {

@@ -1,3 +1,7 @@
+## Unreleased — COMPARE.03
+
+- Bounded dual-snapshot forward impact from changed writes, context reads, per-side observations and source witnesses; all/selected scope; GUI and CLI TXT report. CI-A01–14, CI-W01–02. Real local listing smoke passed; manual Windows acceptance pending.
+
 ## Unreleased — COMPARE.02
 
 - Independent GUI-NEXT baseline/candidate workspace, change and text filters, side-by-side native Ladder with source lines, direct access lists, diagnostics, snapshot-safe navigation and bilingual Help. CW-A01–09; manual Windows checks pending.
