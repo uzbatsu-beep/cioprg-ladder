@@ -156,3 +156,67 @@ fn te_a12_read_only_demo_and_explicit_xref() {
     assert_eq!(g.writers("#51400").len(),cioprg_ladder::signals::implicit_arithmetic_writes(&p).iter().filter(|e|e.addr=="#51400").count());
     assert_eq!(p.rung_count(),15);
 }
+
+#[test]
+fn bytewise_operations_preserve_corresponding_lanes() {
+    for op in ["WAND", "WOR", "WXOR", "WNOT"] {
+        let args = if op == "WNOT" { "#10010,#30010" } else { "#10010,#20010,#30010" };
+        let g = graph(&format!("STR #70010\n{op} {args}"));
+        assert!(matches!(g.path("#10013", "#30013", limits()).path, PathStatus::Found { potential:false, .. }));
+        assert!(!found(&g, "#10013", "#30014"));
+        assert!(found(&g, "#70010", "#30014"));
+        let w = g.writers("#30013")[0];
+        assert_eq!(w.source.lane, Some(3));
+        if op != "WNOT" {
+            assert!(found(&g, "#20013", "#30013"));
+            assert!(!found(&g, "#20013", "#30014"));
+        }
+    }
+    let mixed = graph("STR #70010\nWAND M001,#20010,#30010");
+    assert!(matches!(mixed.path("M001","#30013",limits()).path, PathStatus::Found { potential:true, .. }));
+}
+
+#[test]
+#[ignore = "local production input; set TRACE_CIO_FILE, never commit the listing"]
+fn trace_local_listing_coverage() {
+    use cioprg_ladder::{instr::Role, signals::Kind};
+    use std::collections::BTreeSet;
+    let file = std::env::var_os("TRACE_CIO_FILE").expect("TRACE_CIO_FILE must name a local listing");
+    let text = std::fs::read_to_string(file).unwrap();
+    let p = parser::parse(&text);
+    let index = Index::build(&p);
+    let g = Graph::build(&p, Profile::Yrc1000);
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert!(index.warnings.is_empty(), "{:?}", index.warnings);
+    assert!(cioprg_ladder::check::roundtrip(&p).ok());
+    assert!(cioprg_ladder::check::stateful_boundaries(&p).findings.is_empty());
+
+    let mut reads = BTreeSet::new();
+    let mut writes = BTreeSet::new();
+    for edge in g.edges() {
+        let rung = p.sections[edge.source.section].rungs.iter()
+            .find(|r| r.index == edge.source.network).unwrap();
+        assert!(rung.instrs.iter().any(|i| i.line == edge.source.line), "{edge:?}");
+        reads.insert((edge.from, edge.source.line));
+        writes.insert((edge.to, edge.source.line));
+    }
+    let mut checked = 0;
+    for signal in index.iter() {
+        // Word aliases have separate bit roots. Check constituent indexed bits.
+        if signal.kind == Kind::Word { continue; }
+        let node = g.signal(&signal.addr).expect("indexed signal missing from TRACE");
+        for use_ in &signal.uses {
+            let key = (node, use_.line);
+            if use_.role != Role::Write {
+                assert!(reads.contains(&key), "missing read {} line {}", signal.addr, use_.line);
+                checked += 1;
+            }
+            if use_.role != Role::Read {
+                assert!(writes.contains(&key), "missing write {} line {}", signal.addr, use_.line);
+                checked += 1;
+            }
+        }
+    }
+    println!("{} networks, {} instructions, {} nodes, {} edges, {} indexed uses checked, {} semantic diagnostics",
+             p.rung_count(), p.instr_count(), g.nodes().len(), g.edges().len(), checked, g.diagnostics().len());
+}
