@@ -12,8 +12,8 @@
 | Target | x86_64-pc-windows-msvc |
 | Кандидат | [Windows Preview #205](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47631345538), push main; SUCCESS (Debug 181, Release 181, NEXT 57; QA-02, package verify PASS; publish skipped) |
 | Предварительный CI исправлений | [PR #39, run #204](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47630647426): Debug 181 PASS, Release 181 PASS (по 2 исторических ignored), NEXT 57 PASS; FA-01/02 PASS, QA-02 и package verify PASS, publish skipped. Это PR merge-ref, а не кандидат main. |
-| Windows (ручная проверка) | FE-01–03 PASS по сообщению владельца; edition/build и DPI не предоставлены |
-| Проверяющий, дата | Владелец (сообщения в чате, FE-01–03 на Build #205); дата испытания отдельно не указана |
+| Windows (ручная проверка) | FE-01–04 PASS по сообщению владельца; edition/build и DPI не предоставлены |
+| Проверяющий, дата | Владелец (сообщения в чате, FE-01–04 на Build #205); дата испытания отдельно не указана |
 | Реальные файлы | FE-01.01 PASS по сообщению владельца; агрегаты R01/R02/R03 и хеши отдельно не предоставлены; не публиковать исходники. |
 
 Загрузить **основной** `Windows-NEXT-Preview-0.17.0-preview.1-da5a18525c8a0889b172daaee647f54fbdcb36b6` из [Artifacts run #205](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47631345538/artifacts/15979843222) (SUCCESS). Для проверок Legacy — дополнительный Windows-Preview того же run. Не использовать одноимённый публичный pre-release или ZIP от PR #39: версия не отличает SHA.
@@ -74,8 +74,8 @@ if ($before -cne $after) { throw "Source changed" }
 | FE-03.03 | Интерфейс робот–ПЛК: от входа к следствиям, Both/Path, pin/history/tree/graph, имена/заметки, feedback и potential; MOV/ADD data vs control, flag opened from actual read: nearest preceding write по исходному порядку, без обещания runtime reaching definition; малая глубина/лимит явно ограничивает вывод, все записи доступны. F1. | 03,07 | PASS (владелец, Build #205) |
 | FE-03.04 | Сравнить идентичный и изменённый LST (отдельная копия); добавления/удаления/модификация, reorder и неоднозначность, side-local строки; Impact: 0 roots для идентичного, изменённые записи и прямые/транзитивные пути для изменённого. Scope, filter, limits, swap/reload, возврат, stale-source, F1, обе темы/размеры CW-M01–02. | 03,07 | PASS (владелец, Build #205) |
 | FE-03.05 | Пустой LST как обе стороны и по очереди каждая сторона при valid другой; явное REVIEW REQUIRED/диагностика стороны в GUI и WORKSPACE pair, восстановление после загрузки валидной пары. | 03,07 | PASS (владелец, Build #205) |
-| FE-04.01 | Хеши всех исходных LST до/после открытия, TRACE, COMPARE, WORKSPACE, экспорта; отдельные комментарии (backup notes, привязка по содержимому, конфликт/отказ сохранения). DAT/NAM не изменены. | 04 | NOT TESTED |
-| FE-04.02 | NEXT CSV/SVG/TXT и CLI HTML/TXT: создать новый файл, повторить в тот же путь — отказ, хеш экспорта/источника неизменен; Legacy Signals CSV то же из дополнительного пакета #205 (Legacy остаётся в области проверки). | 04 | NOT TESTED |
+| FE-04.01 | Хеши всех исходных LST до/после открытия, TRACE, COMPARE, WORKSPACE, экспорта; отдельные комментарии (backup notes, привязка по содержимому, конфликт/отказ сохранения). DAT/NAM не изменены. | 04 | PASS (владелец, Build #205) |
+| FE-04.02 | NEXT CSV/SVG/TXT и CLI HTML/TXT: создать новый файл, повторить в тот же путь — отказ, хеш экспорта/источника неизменен; Legacy Signals CSV то же из дополнительного пакета #205 (Legacy остаётся в области проверки). | 04 | PASS (владелец, Build #205) |
 | FE-05.01 | 50 открытий/reload и 100 навигационных операций, масштаб, scroll, переключение вкладок, темы, DPI 100/125/150% где доступны; 800×480 и 1180×760; нет воспроизводимого падения/зависания; после выхода процесс завершён. | 05 | NOT TESTED |
 | FE-05.02 | Самый большой реальный LST: измерить открытие, первый TRACE, COMPARE, Impact и повторные операции; 10 повторов одного сценария, замеры WorkingSet64/PrivateMemorySize64 после стабилизации. Синтетический FA-05 BMOV (PART 1, N=10/25 повторов пары STR #70010 / BMOV #10010,999,#30010, END; только локально) — сравнить время/ресурсы, остановить при зависании. Нет устойчивого роста/воспроизводимого блокирования; отдельный численный baseline, не выдумывать универсальный SLA. | 05 | NOT TESTED |
 | FE-07.01 | WORKSPACE: два робота/три версии, save/reopen, Ladder/TRACE/COMPARE/Impact, перенос каталога, поиск совпадающих копий, восстановление ссылки с прежним ID, changed/missing, stale pair, v1→v2, конфликт/несохранённый манифест. WE-M01–03/WI-M01–03. | 07 | NOT TESTED |
@@ -86,7 +86,7 @@ if ($before -cne $after) { throw "Source changed" }
 
 ## 4. Сводный статус
 
-- FR-01 — PASS по подтверждению владельца FE-01.01–02 для Build #205; отдельные метрики/Windows build не предоставлены. FR-02 — PASS по подтверждению владельца FE-02.01–02 для Build #205. FR-03 — PASS по подтверждению владельца FE-03.01–05 для Build #205. FR-04/05/07 — NOT TESTED (остальные сценарии открыты).
+- FR-01 — PASS по подтверждению владельца FE-01.01–02 для Build #205; отдельные метрики/Windows build не предоставлены. FR-02 — PASS по подтверждению владельца FE-02.01–02 для Build #205. FR-03 — PASS по подтверждению владельца FE-03.01–05 для Build #205. FR-04 — PASS по подтверждению владельца FE-04.01–02 для Build #205; индивидуальные SHA-256 не предоставлены. FR-05/07 — NOT TESTED (остальные сценарии открыты).
 - FR-06 — PASS на проверяемом кандидате main #205 (Debug/Release по 181 PASS, по 2 исторических ignored, NEXT 57 PASS). Повторить на итоговом SHA выпуска.
 - FR-08 — FAIL: текущий Preview workflow не является стабильным механизмом, FINAL_ACCEPTANCE.md не входит в пакет; FA-03/04 открыты до FINAL.04.
 - FA-05 проверяется в FE-05.02; если воспроизводится блокер, исправление в FINAL.03.
