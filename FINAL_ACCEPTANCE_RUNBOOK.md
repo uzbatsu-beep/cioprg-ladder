@@ -10,13 +10,13 @@
 | SHA | `da5a18525c8a0889b172daaee647f54fbdcb36b6` |
 | Версия NEXT / Legacy | 0.17.0-preview.1 / 0.15.9 |
 | Target | x86_64-pc-windows-msvc |
-| Кандидат | [Windows Preview #205](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47631345538), push main; дождаться SUCCESS |
+| Кандидат | [Windows Preview #205](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47631345538), push main; SUCCESS (Debug 181, Release 181, NEXT 57; QA-02, package verify PASS; publish skipped) |
 | Предварительный CI исправлений | [PR #39, run #204](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47630647426): Debug 181 PASS, Release 181 PASS (по 2 исторических ignored), NEXT 57 PASS; FA-01/02 PASS, QA-02 и package verify PASS, publish skipped. Это PR merge-ref, а не кандидат main. |
-| Windows (ручная проверка) | NOT TESTED, указать edition/build и DPI |
-| Проверяющий, дата | — |
-| Реальные файлы | R01/R02/R03 — заполняются локально, три различных YRC1000 backup; не публиковать исходники. |
+| Windows (ручная проверка) | FE-01 PASS по сообщению владельца; edition/build и DPI не предоставлены |
+| Проверяющий, дата | Владелец (сообщение в чате, FE-01 на Build #205); дата испытания отдельно не указана |
+| Реальные файлы | FE-01.01 PASS по сообщению владельца; агрегаты R01/R02/R03 и хеши отдельно не предоставлены; не публиковать исходники. |
 
-Загрузить **основной** `Windows-NEXT-Preview-0.17.0-preview.1-da5a18525c8a0889b172daaee647f54fbdcb36b6` из Artifacts run #205 только при SUCCESS. Для проверок Legacy — дополнительный Windows-Preview того же run. Не использовать одноимённый публичный pre-release или ZIP от PR #39: версия не отличает SHA.
+Загрузить **основной** `Windows-NEXT-Preview-0.17.0-preview.1-da5a18525c8a0889b172daaee647f54fbdcb36b6` из [Artifacts run #205](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47631345538/artifacts/15979843222) (SUCCESS). Для проверок Legacy — дополнительный Windows-Preview того же run. Не использовать одноимённый публичный pre-release или ZIP от PR #39: версия не отличает SHA.
 
 Распаковать внешний Actions-архив, затем проверить внутренний ZIP и распаковать его в новый каталог. PowerShell из каталога с внутренним ZIP:
 
@@ -65,8 +65,8 @@ if ($before -cne $after) { throw "Source changed" }
 
 | ID | Действие / ожидаемый результат | FR | Статус |
 |---|---|---|---|
-| FE-01.01 | Проверить три различных R01–R03 через check/--audit и GUI, включая PART и сообщения; покрытие и диагностики как в разделе 2. | 01 | NOT TESTED |
-| FE-01.02 | Отдельно 0 байт, header-only, PART/END без команд, повреждённый LST/невалидный UTF-8, неизвестная инструкция и неполный CNT; отказ/диагностика без падения; нет ложного COMPLETE в COMPARE/Impact. | 01,03,05 | NOT TESTED |
+| FE-01.01 | Проверить три различных R01–R03 через check/--audit и GUI, включая PART и сообщения; покрытие и диагностики как в разделе 2. | 01 | PASS (владелец, Build #205) |
+| FE-01.02 | Отдельно 0 байт, header-only, PART/END без команд, повреждённый LST/невалидный UTF-8, неизвестная инструкция и неполный CNT; отказ/диагностика без падения; нет ложного COMPLETE в COMPARE/Impact. | 01,03,05 | PASS (владелец, Build #205) |
 | FE-02.01 | Сверить сложную последовательную/параллельную/вложенную сеть, NO/NC, OUT/SET/RST с эталоном YASKAWA или исходными мнемониками; каждая поддерживаемая ветвь и источник видны. | 02,07 | NOT TESTED |
 | FE-02.02 | Реальные TMR/CNT: C/R отдельно, Q → OUT, параметры, точные строки; GRP/BMOV/data и implicit flags при наличии; не подменять статикой выполнение. | 02,07 | NOT TESTED |
 | FE-03.01 | Поиск addr/read/write/op/text/name/note, F3/history, переходы к точной строке и соответствующему контакту/катушке. | 03,07 | NOT TESTED |
@@ -86,8 +86,8 @@ if ($before -cne $after) { throw "Source changed" }
 
 ## 4. Сводный статус
 
-- FR-01/02/03/04/05/07 — NOT TESTED на кандидате; FA-01/02 прошли регрессии PR #39, но ручная проверка не заменена.
-- FR-06 — NOT TESTED до полного SUCCESS main #205; повторить на итоговом SHA выпуска.
+- FR-01 — PASS по подтверждению владельца FE-01.01–02 для Build #205; отдельные метрики/Windows build не предоставлены. FR-02/03/04/05/07 — NOT TESTED (остальные сценарии открыты).
+- FR-06 — PASS на проверяемом кандидате main #205 (Debug/Release по 181 PASS, по 2 исторических ignored, NEXT 57 PASS). Повторить на итоговом SHA выпуска.
 - FR-08 — FAIL: текущий Preview workflow не является стабильным механизмом, FINAL_ACCEPTANCE.md не входит в пакет; FA-03/04 открыты до FINAL.04.
 - FA-05 проверяется в FE-05.02; если воспроизводится блокер, исправление в FINAL.03.
 

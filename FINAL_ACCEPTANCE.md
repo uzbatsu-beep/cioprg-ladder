@@ -39,16 +39,16 @@
 
 ## Протокол итоговой приёмки
 
-Рабочий кандидат и подробная матрица испытаний: [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md). Кандидат main `da5a18525c8a0889b172daaee647f54fbdcb36b6`, run #205; PR #39 merged, регрессии FA-01/02 PASS на #204. Ручные результаты ещё не получены.
+Рабочий кандидат и подробная матрица испытаний: [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md). Кандидат main `da5a18525c8a0889b172daaee647f54fbdcb36b6`, run #205; PR #39 merged, регрессии FA-01/02 PASS на #204. FE-01.01–02 PASS по сообщению владельца для Build #205; Windows build и агрегаты реальных файлов отдельно не предоставлены. CI main #205 SUCCESS.
 
 | ID | Статус | Свидетельство (run/SHA/тест/акт) | Замечания |
 |---|---|---|---|
-| FR-01 | NOT TESTED | — | — |
+| FR-01 | PASS | FE-01.01–02, подтверждение владельца, Build #205 | Windows build и отдельные агрегаты R01–R03 не предоставлены |
 | FR-02 | NOT TESTED | — | — |
 | FR-03 | NOT TESTED | FA-01 регрессии PASS #204 | Ручная приёмка FE-03 открыта |
 | FR-04 | NOT TESTED | FA-02 регрессия PASS #204 | Хеши/экспорт/sidecars на реальных данных ещё проверить |
 | FR-05 | NOT TESTED | — | — |
-| FR-06 | NOT TESTED | — | — |
+| FR-06 | PASS | [main #205](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47631345538), Debug/Release по 181, NEXT 57 PASS | Только кандидат da5a18525c8a; повторить на итоговом SHA выпуска |
 | FR-07 | NOT TESTED | — | — |
 | FR-08 | FAIL | FA-03/04, FINAL_ENGINEERING_AUDIT.md | Стабильный механизм и состав пакета ещё не готовы; повторить на FINAL.04 |
 
