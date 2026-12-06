@@ -4,7 +4,7 @@
 
 [![Windows Preview](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml/badge.svg)](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> ⚠️ GUI-NEXT 0.17.0-preview.1 — основной интерфейс согласно CO-01–07; ядро/Legacy 0.15.9. D.1–D.4 приняты владельцем, cutover завершён; финальная приёмка TRACE/COMPARE/WORKSPACE остаётся открытой; статус выпуска — см. [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md). Не использовать как единственный источник для изменения логики реального контроллера. Диагностика неполного разбора предусмотрена; FINAL.01-FIX явно отмечает отсутствие инструкций Ladder в check/COMPARE/Impact. Итоговая приёмка ещё не закрыта. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+> **Кандидат стабильного выпуска 0.18.0** (GUI-NEXT, CLI и Legacy). Основной интерфейс — GUI-NEXT; Legacy Win32 остаётся дополнительной сборкой. FINAL.02: 16/16 ручных сценариев PASS по подтверждению владельца на Preview Build #205. Это не утверждение нового релизного SHA: FINAL.04 требует повторной проверки пакета и подтверждения FR-01–08, публикация только по отдельному разрешению. См. [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md). Инструмент офлайн; не использовать как единственный источник для изменения реальной логики контроллера. Ограничения: [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 ## 🧩 Назначение
 
@@ -33,9 +33,9 @@ flowchart LR
 ## 📦 Скачать Windows x64
 
 - [Preview: GitHub Actions](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) — выбрать успешный запуск, скачать основной артефакт `Windows-NEXT-Preview-<version>-<sha>`, распаковать вложенный ZIP.
-- [Публичные релизы](https://github.com/uzbatsu-beep/cioprg-ladder/releases) — только после приёмки.
-- Основной ZIP: `ladder-next.exe`, `ladder.exe`, документация, синтетические примеры, BUILD.txt (`role=primary`), SHA-256.
-- Дополнительный `Windows-Preview-<version>-<sha>`: `ladder-gui.exe` (Legacy) и CLI, `role=legacy`. Имя артефакта сохранено для совместимости.
+- [Публичные релизы](https://github.com/uzbatsu-beep/cioprg-ladder/releases) — стабильный 0.18.0 публикуется отдельно после приёмки точного main SHA; существующие preview/Legacy теги не заменяются.
+- Основной ZIP `ladder-next-0.18.0-windows-x64.zip`: `ladder-next.exe`, `ladder.exe`, документация (включая FINAL_ACCEPTANCE), синтетические примеры, BUILD.txt (`role=primary`), отдельный `.sha256`.
+- Дополнительный `cioprg-ladder-v0.18.0-windows-x64.zip` из `Windows-Preview-<version>-<sha>`: `ladder-gui.exe` (Legacy) и CLI, `role=legacy`, отдельный `.sha256`. Оба пакета проверяются на одном SHA/run.
 - Инструкция: [RELEASE.md](RELEASE.md).
 
 ## 🚀 Быстрый старт
@@ -77,6 +77,8 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 | [TRACE.md](TRACE.md) | Трассировка сигналов, границы семантики и приёмка |
 | [TESTING.md](TESTING.md) | Автоматическая и ручная приёмка |
 | [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md) | Согласованные критерии стабильного релиза FR-01–08 |
+| [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md) | Протокол Preview #205 и доказательства ручной приёмки |
+| [RELEASE-NOTES-0.18.0.md](RELEASE-NOTES-0.18.0.md) | Состав и ограничения стабильного кандидата |
 | [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md) | FINAL.01: проверенная база, дефекты и блокеры |
 | [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | Открытые дефекты и риски |
 | [RELEASE.md](RELEASE.md) | Preview, публикация и проверка SHA-256 |
@@ -93,7 +95,7 @@ MIT. Оригинальный проект: [martyrartem-ai/cioprg-ladder](https
 
 ## GUI-NEXT (основной интерфейс)
 
-Отдельный пакет `gui-next/` на egui/eframe 0.38, Glow-first. `ladder-next.exe` — основной интерфейс; `ladder-gui.exe` — временный Legacy для совместимости и критических исправлений. См. [GUI-NEXT.md](GUI-NEXT.md). Новые функции развиваются в NEXT и общем ядре.
+Отдельный пакет `gui-next/` на egui/eframe 0.38, Glow-first. `ladder-next.exe` — основной интерфейс; `ladder-gui.exe` — временный Legacy для совместимости и критических исправлений. См. [GUI-NEXT.md](GUI-NEXT.md). Функциональный объём заморожен; после стабильного выпуска — сопровождение NEXT и общего ядра.
 
 GUI-NEXT.C: инженерные комментарии и импорт имён, поиск name:/note:, Cross Reference и история переходов, экспорт CSV/HTML/SVG. Экспорт не заменяет существующие файлы; исходный CIOPRG.LST только читается. Согласованный функциональный объём D.1–D.4 принят. Не заявляется универсальная совместимость контроллеров.
 

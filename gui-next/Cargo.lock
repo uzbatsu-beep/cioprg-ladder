@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "cioprg-ladder"
-version = "0.15.9"
+version = "0.18.0"
 
 [[package]]
 name = "color"
@@ -948,7 +948,7 @@ dependencies = [
 
 [[package]]
 name = "ladder-next"
-version = "0.17.0-preview.1"
+version = "0.18.0"
 dependencies = [
  "cioprg-ladder",
  "eframe",
