@@ -84,6 +84,12 @@ impl RoundTrip {
     }
 }
 
+/// A zero-instruction listing cannot establish a complete Ladder analysis,
+/// even when its instruction coverage is formally 0/0.
+pub fn instruction_diagnostic(p: &Program) -> Option<&'static str> {
+    (p.instr_count() == 0).then_some("No Ladder instructions (empty listing)")
+}
+
 /// Re-emit every instruction from the rung model and compare it with the file.
 ///
 /// Проверяет порядок и наличие мнемоник, но не эквивалентность исполнения или полное содержимое файла.

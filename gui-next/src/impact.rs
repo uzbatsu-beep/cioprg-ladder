@@ -18,6 +18,8 @@ impl Default for View {
         addresses:vec![],selected:None,query:String::new(),message:None}}
 }
 impl View {
+    #[cfg(test)]
+    pub(crate) fn test_result(&self) -> Option<&Impact> { self.result.as_ref() }
     pub fn reset(&mut self){self.active=false;self.result=None;self.addresses.clear();self.selected=None;self.message=None;self.scope=Scope::All;}
     pub fn start(&mut self,c:&Comparison,b:&Document,a:&Document,scope:Scope){
         self.active=true;self.scope=scope;self.calculate(c,b,a);

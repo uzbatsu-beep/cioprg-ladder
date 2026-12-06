@@ -337,7 +337,9 @@ fn cmd_check(args: &[String]) -> Result<(), String> {
     let line: Vec<String> = ops.iter().take(12).map(|(k, v)| format!("{}×{}", k, v)).collect();
     println!("Команды:   {}", line.join("  "));
 
-    if !rt.ok() || !p.warnings.is_empty() || p.instr_count() == 0
+    let instruction_diagnostic = check::instruction_diagnostic(&p);
+    if let Some(message) = instruction_diagnostic { println!("Diagnostic: {message}"); }
+    if !rt.ok() || !p.warnings.is_empty() || instruction_diagnostic.is_some()
         || index.warnings.iter().any(|w| !w.contains("в последнем регистре используется только 1 байт")) {
         Err("ANALYSIS: неполное покрытие или ошибки анализа; результат не подтверждён".to_string())
     } else {

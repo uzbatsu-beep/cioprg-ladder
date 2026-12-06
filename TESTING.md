@@ -242,3 +242,12 @@ WR-A01–10 в tests/project_report.rs (cargo test --locked --test project_repor
 ## FINAL.01
 
 Аудит базы main и результаты smoke: [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md). Финальный протокол FR-01–08 — [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md). Не считать локальную компиляцию MSVC и один реальный backup заменой Windows-приёмке. Регрессии FA-01/02 обязательны перед повторной проверкой; не отключать тесты ради PASS.
+
+
+## FINAL.01-FIX — регрессии FA-01/02
+
+- `cargo test --locked --test final_01_fix`: пустой файл, только заголовок, пустой PART, только комментарии, только сообщения; обе стороны и valid/empty в обоих направлениях; валидный листинг с сообщениями. Проверяются диагностика стороны, статус COMPARE/Impact, exit codes CLI и неизменность входов.
+- `cargo test --locked --test project_report fa_01`: зарегистрированные неизменённые снимки с пустой стороной не получают положительный статус анализа.
+- `cargo test --locked --bin ladder-gui fa_02`: новый CSV, повторная запись и hardlink на исходник; проверка неизменных байтов.
+- `cargo test --locked --manifest-path gui-next/Cargo.toml fa_01`: состояние NEXT COMPARE/Impact и восстановление при загрузке валидной пары.
+- Полный Windows CI Debug/Release, NEXT и packaging обязателен. Ручной сценарий: открыть пустой/валидный LST в обоих направлениях и проверить предупреждения; в Legacy повторить экспорт в существующий CSV и проверить SHA-256 исходника и CSV. FR остаются открытыми до итоговой приёмки.

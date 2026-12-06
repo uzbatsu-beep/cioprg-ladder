@@ -388,6 +388,31 @@ mod tests {
         let mut w=Workspace::default();w.replace(Side::Before,&a);w.replace(Side::After,&b);w
     }
     #[test]
+    fn fa_01_empty_pair_has_side_local_diagnostics_and_rebuild_recovers() {
+        let f=Fixture::new();
+        let empty=f.listing("empty.lst","");
+        let valid=f.listing("valid.lst","STR #10010\nOUT #20010");
+        let mut w=Workspace::default();
+        for (b,a,bad_b,bad_a) in [
+            (&empty,&empty,true,true),(&empty,&valid,true,false),
+            (&valid,&empty,false,true),(&valid,&valid,false,false),
+        ] {
+            w.open_pair(b,a).unwrap();
+            let c=w.result.as_ref().unwrap();
+            assert_eq!(c.incomplete(),bad_b||bad_a);
+            let diagnostic="No Ladder instructions (empty listing)";
+            assert_eq!(c.before_diagnostics.iter().any(|d|d.message==diagnostic),bad_b);
+            assert_eq!(c.after_diagnostics.iter().any(|d|d.message==diagnostic),bad_a);
+            let [Some(b),Some(a)]=&w.docs else{panic!("missing pair")};
+            w.impact.start(c,b,a,cioprg_ladder::impact::Scope::All);
+            assert!(w.impact.active);
+            let impact=w.impact.test_result().unwrap();
+            assert_eq!(impact.incomplete(),bad_b||bad_a);
+            assert_eq!(impact.before.diagnostics.iter().any(|d|d.message==diagnostic),bad_b);
+            assert_eq!(impact.after.diagnostics.iter().any(|d|d.message==diagnostic),bad_a);
+        }
+    }
+    #[test]
     fn cw_a01_independent_pair_and_default_filter() {
         let f=Fixture::new();let w=pair(&f);
         assert_eq!(w.visible.len(),3);

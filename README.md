@@ -4,7 +4,7 @@
 
 [![Windows Preview](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml/badge.svg)](https://github.com/uzbatsu-beep/cioprg-ladder/actions/workflows/build.yml) [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> ⚠️ GUI-NEXT 0.17.0-preview.1 — основной интерфейс согласно CO-01–07; ядро/Legacy 0.15.9. D.1–D.4 приняты владельцем, cutover завершён; финальная приёмка TRACE/COMPARE/WORKSPACE остаётся открытой; статус выпуска — см. [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md). Не использовать как единственный источник для изменения логики реального контроллера. Диагностика неполного разбора предусмотрена; известное исключение FA-01 зафиксировано в аудите. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+> ⚠️ GUI-NEXT 0.17.0-preview.1 — основной интерфейс согласно CO-01–07; ядро/Legacy 0.15.9. D.1–D.4 приняты владельцем, cutover завершён; финальная приёмка TRACE/COMPARE/WORKSPACE остаётся открытой; статус выпуска — см. [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md). Не использовать как единственный источник для изменения логики реального контроллера. Диагностика неполного разбора предусмотрена; FINAL.01-FIX явно отмечает отсутствие инструкций Ladder в check/COMPARE/Impact. Итоговая приёмка ещё не закрыта. Известные ограничения Win32 и семантики приведены в [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 ## 🧩 Назначение
 
@@ -14,7 +14,7 @@
 - COMPARE в GUI-NEXT: сравнение двух LST, фильтры и Ladder до/после, переход к исходной сети, анализ потенциальных последствий Impact и TXT-отчёт. См. [COMPARE.md](COMPARE.md).
 - TRACE в GUI-NEXT: причины и последствия сигнала, поиск направленного пути, дерево/граф/Ladder, исследование булевых условий и переходы к местам чтения и записи. См. [TRACE.md](TRACE.md).
 - CLI и автономный HTML/SVG для просмотра без сервера.
-- Исходный CIOPRG.LST не записывается; NEXT и CLI создают только новые экспортные файлы. Известное исключение Legacy Signals CSV (FA-02) требует исправления до стабильного выпуска. Комментарии хранятся отдельно в notes.tsv.
+- Исходный CIOPRG.LST не записывается; NEXT и CLI создают только новые экспортные файлы, как и Legacy Signals CSV после FINAL.01-FIX. При существующей цели Legacy сообщает об отказе, не перезаписывая файл. Комментарии хранятся отдельно в notes.tsv.
 - Поддерживаются ASCII и UTF-8, в том числе BOM, LF/CRLF. Другие кодировки требуют отдельной проверки.
 
 ```mermaid
