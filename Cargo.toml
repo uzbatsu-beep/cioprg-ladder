@@ -1,6 +1,6 @@
 [package]
 name = "cioprg-ladder"
-version = "0.15.9"
+version = "0.18.0"
 edition = "2021"
 description = "Reader and ladder viewer for YASKAWA YRC1000 CIOPRG.LST files"
 license = "MIT"

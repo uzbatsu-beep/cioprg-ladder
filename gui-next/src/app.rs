@@ -200,7 +200,7 @@ impl App{
             });
             ui.menu_button("Справка",|ui|{
                 if ui.button("Engineering Help Center").clicked(){self.help.open(crate::help::catalog::Page::Topic("home"),None);self.show_library=true;ui.close();}
-                ui.small("HELP.01 · 0.17.0-preview.1");
+                ui.small(concat!("HELP.01 · ", env!("CARGO_PKG_VERSION")));
             });
             ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                 if theme::toolbar(ui,self.settings,"book",false).on_hover_text("Engineering Help Center (F1)").clicked(){self.show_library=true;}

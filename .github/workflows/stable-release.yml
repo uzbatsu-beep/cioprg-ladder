@@ -1,0 +1,108 @@
+name: Stable Release
+on:
+  workflow_dispatch:
+    inputs:
+      accepted_sha:
+        description: "Full SHA of manually accepted main"
+        required: true
+        type: string
+      accepted_run_id:
+        description: "Successful main push Windows Preview run used for acceptance"
+        required: true
+        type: string
+      primary_sha256:
+        description: "SHA-256 of the accepted primary inner ZIP"
+        required: true
+        type: string
+      legacy_sha256:
+        description: "SHA-256 of the accepted supplementary inner ZIP"
+        required: true
+        type: string
+      confirmation:
+        description: "Exact text: RELEASE 0.18.0 FR-01-08 PASS"
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: stable-release-0.18.0
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ACCEPTED_SHA: ${{ inputs.accepted_sha }}
+      ACCEPTED_RUN: ${{ inputs.accepted_run_id }}
+      PRIMARY_HASH: ${{ inputs.primary_sha256 }}
+      LEGACY_HASH: ${{ inputs.legacy_sha256 }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify owner confirmation, main and accepted run
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$CONFIRMATION" = 'RELEASE 0.18.0 FR-01-08 PASS'
+          [[ "$ACCEPTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ACCEPTED_RUN" =~ ^[1-9][0-9]*$ ]]
+          [[ "$PRIMARY_HASH" =~ ^[0-9a-fA-F]{64}$ ]]
+          [[ "$LEGACY_HASH" =~ ^[0-9a-fA-F]{64}$ ]]
+          test "$ACCEPTED_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$ACCEPTED_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$ACCEPTED_SHA"
+          grep -Fx 'version = "0.18.0"' Cargo.toml
+          grep -Fx 'version = "0.18.0"' gui-next/Cargo.toml
+          existing="$(git ls-remote --tags origin refs/tags/0.18.0 refs/tags/v0.18.0)"
+          test -z "$existing" || { echo "Release tag already exists"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ACCEPTED_RUN" > "$RUNNER_TEMP/accepted-run.json"
+          jq -e --arg sha "$ACCEPTED_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .head_sha == $sha and .head_branch == "main" and .event == "push"
+            and .status == "completed" and .conclusion == "success"
+            and .path == ".github/workflows/build.yml"
+            and .head_repository.full_name == $repo
+          ' "$RUNNER_TEMP/accepted-run.json" > /dev/null
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$ACCEPTED_RUN/jobs?filter=latest&per_page=100" --jq '.jobs[] | [.name,.conclusion] | @tsv' > "$RUNNER_TEMP/accepted-jobs.tsv"
+          for job in windows gui-next release-package; do
+            grep -Fx "$(printf '%s\tsuccess' "$job")" "$RUNNER_TEMP/accepted-jobs.tsv"
+          done
+      - name: Download the exact accepted artifacts (no rebuild)
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$ACCEPTED_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "Windows-NEXT-Preview-0.18.0-$ACCEPTED_SHA" --dir release-next
+          gh run download "$ACCEPTED_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "Windows-Preview-0.18.0-$ACCEPTED_SHA" --dir release-legacy
+      - name: Verify owner-accepted ZIP hashes, metadata and contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_release.py --sha "$ACCEPTED_SHA" --run "$ACCEPTED_RUN" \
+            --primary release-next/ladder-next-0.18.0-windows-x64.zip \
+            --legacy release-legacy/cioprg-ladder-v0.18.0-windows-x64.zip \
+            --primary-sha256 "$PRIMARY_HASH" --legacy-sha256 "$LEGACY_HASH"
+      - name: Publish stable release (explicit dispatch only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$ACCEPTED_SHA"
+          existing="$(git ls-remote --tags origin refs/tags/0.18.0 refs/tags/v0.18.0)"
+          test -z "$existing" || { echo "Release tag already exists"; exit 1; }
+          # Create an exact lightweight tag atomically; never move an existing ref.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/0.18.0 -f sha="$ACCEPTED_SHA" > /dev/null
+          test "$(git ls-remote origin refs/tags/0.18.0 | cut -f1)" = "$ACCEPTED_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$ACCEPTED_SHA"
+          gh release create 0.18.0 --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "cioprg-ladder 0.18.0 — Stable Engineering Workspace" --latest \
+            --notes-file RELEASE-NOTES-0.18.0.md \
+            release-next/ladder-next-0.18.0-windows-x64.zip \
+            release-next/ladder-next-0.18.0-windows-x64.zip.sha256 \
+            release-legacy/cioprg-ladder-v0.18.0-windows-x64.zip \
+            release-legacy/cioprg-ladder-v0.18.0-windows-x64.zip.sha256

@@ -103,3 +103,7 @@ ladder impact empty.lst empty.lst
 ### Проверка PR #39
 
 [Windows Preview #204](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47630647426) SUCCESS: Debug/Release по 181 PASS и 2 прежних ignored, NEXT 57 PASS, все регрессии FA-01/02, QA-02 и package verify PASS. PR #39 merged; новый main `da5a18525c8a0889b172daaee647f54fbdcb36b6`. Windows main #205 SUCCESS (181/181 Debug и Release, NEXT 57, QA-02/package verify PASS). FE-01.01–02, FE-02.01–02, FE-03.01–05, FE-04.01–02, FE-05.01–02, FE-07.01–02 и FE-08.01 PASS по подтверждению владельца; FINAL.02 16/16 PASS; FR-08 стабильно не закрыт (FINAL.04); по FA-05 блокер не заявлен, численный baseline не предоставлен. См. [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md).
+
+## FINAL.04 — кандидат 0.18.0
+
+FA-03/04: реализация новой версии, независимого manual-only Stable Release и проверяемого состава обоих ZIP. Build-only Windows Preview сохраняет тесты, добавляет cross-package gate; публикация использует принятые ZIP, SHA/run и хеши владельца, без пересборки и замены тегов. Итоговое CI и FR нового SHA ещё не подтверждены. Исторические результаты аудита и Preview #205 сохранены.
