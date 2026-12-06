@@ -8,6 +8,14 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+// This is the actual Legacy export write path, also tested outside Win32.
+#[cfg(any(windows, test))]
+fn write_signals_csv(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(text.as_bytes())
+}
+
 #[cfg(windows)]
 #[deny(unreachable_patterns)]
 mod app {
@@ -2645,7 +2653,7 @@ mod app {
                 csv_field(&r.rows)
             ));
         }
-        match std::fs::write(&path, text) {
+        match super::write_signals_csv(&path, &text) {
             Ok(()) => message(
                 app.hwnd,
                 &format!(
@@ -2655,7 +2663,7 @@ mod app {
                 ),
                 false,
             ),
-            Err(e) => message(app.hwnd, &format!("Не удалось записать CSV:\n{}", e), true),
+            Err(e) => message(app.hwnd, &format!("Не удалось создать CSV (существующий файл не перезаписывается):\n{}\n{}", path.display(), e), true),
         }
     }
 
@@ -3765,4 +3773,39 @@ fn main() {
 #[cfg(not(windows))]
 fn main() {
     println!("ladder-gui: Windows only");
+}
+
+#[cfg(test)]
+mod csv_export_tests {
+    #[test]
+    fn fa_02_legacy_csv_creates_new_and_preserves_existing_and_hardlink() {
+        use std::{fs, path::PathBuf, sync::atomic::{AtomicU64, Ordering}};
+        struct Temp(PathBuf);
+        impl Drop for Temp {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = loop {
+            let p = std::env::temp_dir().join(format!("ladder-legacy-csv-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            match fs::create_dir(&p) {
+                Ok(()) => break Temp(p),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("{e}"),
+            }
+        };
+        let export = dir.0.join("program.signals.csv");
+        let original = "\u{feff}Address;Type\n#10010;Bit\n";
+        super::write_signals_csv(&export, original).unwrap();
+        assert_eq!(fs::read(&export).unwrap(), original.as_bytes());
+        assert_eq!(super::write_signals_csv(&export, "replacement").unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&export).unwrap(), original.as_bytes());
+
+        let source = dir.0.join("source.lst");
+        let alias = dir.0.join("source.signals.csv");
+        fs::write(&source, b"untouched source").unwrap();
+        fs::hard_link(&source, &alias).unwrap();
+        assert!(super::write_signals_csv(&alias, "replacement").is_err());
+        assert_eq!(fs::read(&source).unwrap(), b"untouched source");
+        assert_eq!(fs::read(&alias).unwrap(), b"untouched source");
+    }
 }

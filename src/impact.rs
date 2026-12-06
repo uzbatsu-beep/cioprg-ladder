@@ -97,7 +97,7 @@ fn traverse(g: &Graph, roots: &BTreeSet<String>, limits: Limits, side: &mut Side
     let (r,prev)=g.forward_many(ids,limits);
     side.visited_nodes=r.nodes.len();
     side.cycles=r.cycles.len();
-    side.incomplete=r.incomplete();
+    side.incomplete=r.incomplete() || !side.diagnostics.is_empty();
     for addr in roots {
         if let Some(id)=g.signal(addr) {
             if !r.nodes.contains(&id) {side.excluded_roots.insert(addr.clone());}

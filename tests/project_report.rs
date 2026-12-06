@@ -110,3 +110,20 @@ fn wr_a10_overview_count_bound_prioritizes_selected_revision(){
     assert_eq!(out.rows.len(),1004);assert_eq!(out.counts[&Status::Skipped],4);assert_eq!(out.counts[&Status::Match],3);
     assert!(out.text.contains(&format!("TRACE revision #{id}")));assert!(out.review_required);
 }
+
+#[test]
+fn fa_01_verified_empty_pair_requires_review_on_either_side() {
+    let t=Fixture::new();let(mut f,r,b,a)=t.pair();
+    let empty=b"/CIOPRG YAS\nPART 1\nEND\n";
+    let e1=f.add_revision(r,"Empty 1".into(),"".into(),&t.listing("empty1.lst",empty)).unwrap();
+    let e2=f.add_revision(r,"Empty 2".into(),"".into(),&t.listing("empty2.lst",empty)).unwrap();
+    f.save().unwrap();
+    for (before,after) in [(e1,e2),(e1,a),(b,e2)] {
+        let out=report(&f,Selection::Pair{before,after,signal:None});
+        assert!(out.review_required);
+        assert_eq!(out.analysis_status,"REVIEW REQUIRED");
+        assert!(out.text.contains("No Ladder instructions (empty listing)"));
+        assert!(out.text.contains("Status: REVIEW REQUIRED"));
+        assert_eq!(out.counts[&Status::Match],4);
+    }
+}

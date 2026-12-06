@@ -90,3 +90,12 @@ ladder impact empty.lst empty.lst
 Не переносить прежние PASS на другой SHA автоматически. Не заявлять совместимость DX100/DX200 без проверки. Semantic potential/structural bounds, отсутствие scan simulation и неподтверждённые инструкции остаются явными ограничениями, не поводом расширять scope.
 
 Связанные документы: [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md), [TESTING.md](TESTING.md), [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md), [RELEASE.md](RELEASE.md).
+
+## 5. FINAL.01-FIX — исправления (2026-12-06)
+
+База исправлений: main `501ae719235281152dbb5c2914030b7dc661af5f` (PR #38). Результаты разделов 1–4 относятся к исходной базе аудита и не переписываются.
+
+- **FA-01:** общая проверка `check::instruction_diagnostic` выявляет отсутствие команд Ladder в целом документе. COMPARE сообщает о неполном анализе отдельно для BEFORE/AFTER; Impact наследует диагностику и помечает соответствующую сторону неполной. WORKSPACE pair report и NEXT используют те же результаты. Допустимая секция сообщений в листинге с командами Ladder не считается пустым документом. CLI check/compare/impact: ожидаемый exit 1 для пустой стороны, 0 для идентичной валидной пары.
+- **FA-02:** Legacy Signals CSV создаёт файл через `OpenOptions::create_new(true)`, без перезаписи цели. Регрессия использует реальный путь записи и проверяет новый файл, повторный экспорт и hardlink на исходник.
+- Автоматические регрессии добавлены в `tests/final_01_fix.rs`, `tests/project_report.rs`, Legacy GUI и NEXT COMPARE/Impact. Windows CI должен пройти для SHA исправления; локальная и ручная Windows приёмка в рамках этой записи не заявляются.
+- FA-03/04/05 остаются открытыми. FR-03/04 требуют повторной проверки; FR-06 повторяется на новом SHA. Stable NO-GO до полного протокола FR-01–08 и отдельного решения владельца.

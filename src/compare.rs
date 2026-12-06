@@ -218,6 +218,9 @@ fn single(r: &Rung, access: &AccessMap, before: bool, ambiguous: bool) -> Networ
 
 fn diagnostics(p: &Program, g: &Graph) -> Vec<Diagnostic> {
     let mut result = g.diagnostics().to_vec();
+    if let Some(message) = crate::check::instruction_diagnostic(p) {
+        result.push(Diagnostic { source: None, message: message.into() });
+    }
     let coverage = crate::check::roundtrip(p);
     if !coverage.ok() {
         result.push(Diagnostic { source: None, message: format!(

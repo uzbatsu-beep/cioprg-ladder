@@ -90,4 +90,4 @@ See [TRACE.md](TRACE.md). No execution-aware simulation or new dependencies in T
 
 ## FINAL — завершение офлайн-инструмента
 
-Согласованные FR-01–08: [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md) (PR #37). Scope заморожен: никаких ANALYTICS/online/robot control. FINAL.01: [инженерный аудит](FINAL_ENGINEERING_AUDIT.md), стабильный выпуск NO-GO до закрытия блокеров и FR. Далее — исправление FA-01/02, FINAL.02 ручная приёмка, FINAL.03 дефекты приёмки, FINAL.04 документация/пакет, FINAL.05 выпуск только по отдельному разрешению владельца.
+Согласованные FR-01–08: [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md) (PR #37). Scope заморожен: никаких ANALYTICS/online/robot control. FINAL.01: [инженерный аудит](FINAL_ENGINEERING_AUDIT.md), стабильный выпуск NO-GO до закрытия блокеров и FR. FINAL.01-FIX: исправления FA-01/02 и регрессии, до закрытия нужны Windows CI и review. Далее — FINAL.02 ручная приёмка, FINAL.03 дефекты приёмки, FINAL.04 документация/пакет, FINAL.05 выпуск только по отдельному разрешению владельца.
