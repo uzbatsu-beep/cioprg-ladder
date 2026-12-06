@@ -26,7 +26,7 @@
 | FA-02 | Legacy Signals CSV перезаписывает существующий экспорт — create_new PR #39 merged, регрессия Windows CI #204 PASS; ручная FR 04 PASS по владельцу на #205 | P1 (Legacy) | Закрыто на #205; повтор на релизном SHA |
 | FA-03 | Стабильный workflow/новая версия и уникальный тег не готовы | Release blocker | FINAL.04 |
 | FA-04 | FINAL_ACCEPTANCE.md отсутствует в составе/verify primary ZIP | Release blocker | FINAL.04 |
-| FA-05 | Синхронный анализ и рост RSS при BMOV; Windows baseline открыт | P2 | FINAL.02 |
+| FA-05 | Синхронный анализ и рост RSS при BMOV; FE-05.01–02 PASS по владельцу на #205, блокер не заявлен, численный Windows baseline не предоставлен | P2 (документированный риск) | Сопровождение; повтор при воспроизведении |
 
 Подробности, воспроизведение и FR: [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md).
 
