@@ -251,3 +251,7 @@ WR-A01–10 в tests/project_report.rs (cargo test --locked --test project_repor
 - `cargo test --locked --bin ladder-gui fa_02`: новый CSV, повторная запись и hardlink на исходник; проверка неизменных байтов.
 - `cargo test --locked --manifest-path gui-next/Cargo.toml fa_01`: состояние NEXT COMPARE/Impact и восстановление при загрузке валидной пары.
 - Полный Windows CI Debug/Release, NEXT и packaging обязателен. Ручной сценарий: открыть пустой/валидный LST в обоих направлениях и проверить предупреждения; в Legacy повторить экспорт в существующий CSV и проверить SHA-256 исходника и CSV. FR остаются открытыми до итоговой приёмки.
+
+## FINAL.02
+
+Кандидат и инженерная матрица FE-01–08: [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md). Не изменяет согласованные FR-01–08. PR #39 Windows #204 SUCCESS (181/181 Debug и Release, NEXT 57; 2 исторических ignored в каждом root профиле); main #205 SUCCESS (тот же состав тестов); позже повторить CI на итоговом SHA выпуска. FE-01.01–02 PASS по сообщению владельца, остальные ручные результаты открыты; приватные листинги не включать в Git.
