@@ -99,3 +99,7 @@ ladder impact empty.lst empty.lst
 - **FA-02:** Legacy Signals CSV создаёт файл через `OpenOptions::create_new(true)`, без перезаписи цели. Регрессия использует реальный путь записи и проверяет новый файл, повторный экспорт и hardlink на исходник.
 - Автоматические регрессии добавлены в `tests/final_01_fix.rs`, `tests/project_report.rs`, Legacy GUI и NEXT COMPARE/Impact. Windows CI должен пройти для SHA исправления; локальная и ручная Windows приёмка в рамках этой записи не заявляются.
 - FA-03/04/05 остаются открытыми. FR-03/04 требуют повторной проверки; FR-06 повторяется на новом SHA. Stable NO-GO до полного протокола FR-01–08 и отдельного решения владельца.
+
+### Проверка PR #39
+
+[Windows Preview #204](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47630647426) SUCCESS: Debug/Release по 181 PASS и 2 прежних ignored, NEXT 57 PASS, все регрессии FA-01/02, QA-02 и package verify PASS. PR #39 merged; новый main `da5a18525c8a0889b172daaee647f54fbdcb36b6`. Windows main #205 повторяется; полная ручная FR-приёмка и FA-05 остаются открытыми. См. [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md).
