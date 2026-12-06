@@ -254,4 +254,4 @@ WR-A01–10 в tests/project_report.rs (cargo test --locked --test project_repor
 
 ## FINAL.02
 
-Кандидат и инженерная матрица FE-01–08: [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md). Не изменяет согласованные FR-01–08. PR #39 Windows #204 SUCCESS (181/181 Debug и Release, NEXT 57; 2 исторических ignored в каждом root профиле); main #205 SUCCESS (тот же состав тестов); позже повторить CI на итоговом SHA выпуска. FE-01.01–02 PASS по сообщению владельца, остальные ручные результаты открыты; приватные листинги не включать в Git.
+Кандидат и инженерная матрица FE-01–08: [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md). Не изменяет согласованные FR-01–08. PR #39 Windows #204 SUCCESS (181/181 Debug и Release, NEXT 57; 2 исторических ignored в каждом root профиле); main #205 SUCCESS (тот же состав тестов); позже повторить CI на итоговом SHA выпуска. FE-01.01–02, FE-02.01–02, FE-03.01–05, FE-04.01–02, FE-05.01–02, FE-07.01–02 и FE-08.01 PASS по сообщению владельца, FINAL.02 16/16 PASS; FR-08 стабильно не закрыт (FINAL.04); приватные листинги не включать в Git.
