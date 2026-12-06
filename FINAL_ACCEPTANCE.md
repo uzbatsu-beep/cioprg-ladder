@@ -39,12 +39,12 @@
 
 ## Протокол итоговой приёмки
 
-Рабочий кандидат и подробная матрица испытаний: [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md). Кандидат main `da5a18525c8a0889b172daaee647f54fbdcb36b6`, run #205; PR #39 merged, регрессии FA-01/02 PASS на #204. FE-01.01–02 PASS по сообщению владельца для Build #205; Windows build и агрегаты реальных файлов отдельно не предоставлены. CI main #205 SUCCESS.
+Рабочий кандидат и подробная матрица испытаний: [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md). Кандидат main `da5a18525c8a0889b172daaee647f54fbdcb36b6`, run #205; PR #39 merged, регрессии FA-01/02 PASS на #204. FE-01.01–02 и FE-02.01–02 PASS по сообщению владельца для Build #205; Windows build и агрегаты реальных файлов отдельно не предоставлены. CI main #205 SUCCESS.
 
 | ID | Статус | Свидетельство (run/SHA/тест/акт) | Замечания |
 |---|---|---|---|
 | FR-01 | PASS | FE-01.01–02, подтверждение владельца, Build #205 | Windows build и отдельные агрегаты R01–R03 не предоставлены |
-| FR-02 | NOT TESTED | — | — |
+| FR-02 | PASS | FE-02.01–02, подтверждение владельца, Build #205 | Результаты приняты по сообщению владельца |
 | FR-03 | NOT TESTED | FA-01 регрессии PASS #204 | Ручная приёмка FE-03 открыта |
 | FR-04 | NOT TESTED | FA-02 регрессия PASS #204 | Хеши/экспорт/sidecars на реальных данных ещё проверить |
 | FR-05 | NOT TESTED | — | — |

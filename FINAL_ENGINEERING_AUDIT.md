@@ -102,4 +102,4 @@ ladder impact empty.lst empty.lst
 
 ### Проверка PR #39
 
-[Windows Preview #204](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47630647426) SUCCESS: Debug/Release по 181 PASS и 2 прежних ignored, NEXT 57 PASS, все регрессии FA-01/02, QA-02 и package verify PASS. PR #39 merged; новый main `da5a18525c8a0889b172daaee647f54fbdcb36b6`. Windows main #205 SUCCESS (181/181 Debug и Release, NEXT 57, QA-02/package verify PASS). FE-01.01–02 PASS по подтверждению владельца; остальные ручные сценарии и FA-05 остаются открытыми. См. [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md).
+[Windows Preview #204](https://github.com/uzbatsu-beep/cioprg-ladder/actions/runs/47630647426) SUCCESS: Debug/Release по 181 PASS и 2 прежних ignored, NEXT 57 PASS, все регрессии FA-01/02, QA-02 и package verify PASS. PR #39 merged; новый main `da5a18525c8a0889b172daaee647f54fbdcb36b6`. Windows main #205 SUCCESS (181/181 Debug и Release, NEXT 57, QA-02/package verify PASS). FE-01.01–02 и FE-02.01–02 PASS по подтверждению владельца; остальные ручные сценарии и FA-05 остаются открытыми. См. [FINAL_ACCEPTANCE_RUNBOOK.md](FINAL_ACCEPTANCE_RUNBOOK.md).
