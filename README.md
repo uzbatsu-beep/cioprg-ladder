@@ -73,6 +73,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 | [ROADMAP.md](ROADMAP.md) | Этапы стабилизации и развитие |
 | [YASKAWA_LADDER_EDITOR.md](YASKAWA_LADDER_EDITOR.md) | Сравнение с официальным YASKAWA Ladder Editor |
 | [CIOPRG_LST_FORMAT.md](CIOPRG_LST_FORMAT.md) | Справочник по формату файла CIOPRG.LST |
+| [SIGNAL_CLASSIFICATION.md](SIGNAL_CLASSIFICATION.md) | Классификация I/O-сигналов и диапазоны адресов |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Модули, данные, ограничения |
 | [WORKSPACE.md](WORKSPACE.md) | Локальные проекты и каталог версий |
 | [COMPARE.md](COMPARE.md) | Сравнение версий CIOPRG и инженерный анализ |
